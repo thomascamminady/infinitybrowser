@@ -36,37 +36,6 @@ enum Tool: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Single-key shortcut, plus the number key Excalidraw uses.
-    var key: Character {
-        switch self {
-        case .select: "v"
-        case .hand: "h"
-        case .rectangle: "r"
-        case .diamond: "d"
-        case .ellipse: "o"
-        case .arrow: "a"
-        case .line: "l"
-        case .pen: "p"
-        case .text: "t"
-        case .eraser: "e"
-        }
-    }
-
-    var numberKey: Character? {
-        switch self {
-        case .select: "1"
-        case .rectangle: "2"
-        case .diamond: "3"
-        case .ellipse: "4"
-        case .arrow: "5"
-        case .line: "6"
-        case .pen: "7"
-        case .text: "8"
-        case .eraser: "0"
-        case .hand: nil
-        }
-    }
-
     /// Tools that create annotations; they capture the mouse even over web pages.
     var isDrawing: Bool {
         switch self {
@@ -86,9 +55,5 @@ enum Tool: String, CaseIterable, Identifiable {
         case .text: .text
         default: nil
         }
-    }
-
-    static func forKey(_ character: Character) -> Tool? {
-        allCases.first { $0.key == character || $0.numberKey == character }
     }
 }

@@ -9,6 +9,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "CanvasCore"),
+        .executableTarget(name: "CanvasBench", dependencies: ["CanvasCore"]),
         .testTarget(name: "CanvasCoreTests", dependencies: ["CanvasCore"]),
     ]
 )

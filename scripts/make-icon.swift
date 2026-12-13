@@ -1,9 +1,26 @@
 #!/usr/bin/env swift
-// Renders the app icon: a tree of three browser "tabs" on a dotted canvas.
-// Usage: swift scripts/make-icon.swift InfinityBrowser/Resources/Assets.xcassets/AppIcon.appiconset
+// Renders the app icon: a white infinity sign on an indigo squircle with a faint dotted canvas.
+// Usage: swift scripts/make-icon.swift <AppIcon.appiconset> [preview.png]
 import AppKit
 
-let output = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? ".")
+let arguments = Array(CommandLine.arguments.dropFirst())
+let output = URL(fileURLWithPath: arguments.first ?? ".")
+let preview = arguments.count > 1 ? URL(fileURLWithPath: arguments[1]) : nil
+
+/// The lemniscate of Bernoulli, centered on `center`, `width` wide.
+func infinityPath(center: CGPoint, width: CGFloat) -> CGPath {
+    let path = CGMutablePath()
+    let a = width / 2
+    let steps = 720
+    for i in 0...steps {
+        let t = CGFloat(i) / CGFloat(steps) * 2 * .pi
+        let d = 1 + sin(t) * sin(t)
+        let point = CGPoint(x: center.x + a * cos(t) / d, y: center.y + a * sin(t) * cos(t) / d * 1.15)
+        if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+    }
+    path.closeSubpath()
+    return path
+}
 
 func render(size: Int) -> Data {
     let s = CGFloat(size)
@@ -15,87 +32,66 @@ func render(size: Int) -> Data {
     let ctx = NSGraphicsContext.current!.cgContext
     let unit = s / 1024
 
-    // Squircle background with a soft indigo → teal gradient.
+    // Squircle (macOS icon grid: 824 pt body in a 1024 canvas) with a drop shadow.
     let inset = 100 * unit
     let body = CGRect(x: inset, y: inset, width: s - 2 * inset, height: s - 2 * inset)
     let shape = CGPath(roundedRect: body, cornerWidth: 185 * unit, cornerHeight: 185 * unit, transform: nil)
     ctx.saveGState()
     ctx.setShadow(offset: CGSize(width: 0, height: -10 * unit), blur: 30 * unit, color: NSColor.black.withAlphaComponent(0.3).cgColor)
     ctx.addPath(shape)
-    ctx.setFillColor(NSColor.white.cgColor)
+    ctx.setFillColor(NSColor.black.cgColor)
     ctx.fillPath()
     ctx.restoreGState()
+
     ctx.saveGState()
     ctx.addPath(shape)
     ctx.clip()
     let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [
-        NSColor(srgbRed: 0.98, green: 0.98, blue: 1.0, alpha: 1).cgColor,
-        NSColor(srgbRed: 0.90, green: 0.92, blue: 0.99, alpha: 1).cgColor,
+        NSColor(srgbRed: 0.42, green: 0.40, blue: 0.93, alpha: 1).cgColor, // indigo
+        NSColor(srgbRed: 0.27, green: 0.22, blue: 0.72, alpha: 1).cgColor, // deep violet
     ] as CFArray, locations: [0, 1])!
-    ctx.drawLinearGradient(gradient, start: CGPoint(x: 0, y: s), end: CGPoint(x: 0, y: 0), options: [])
+    ctx.drawLinearGradient(gradient, start: CGPoint(x: body.minX, y: body.maxY), end: CGPoint(x: body.maxX, y: body.minY), options: [])
 
-    // Dotted canvas.
-    ctx.setFillColor(NSColor(srgbRed: 0.35, green: 0.38, blue: 0.6, alpha: 0.18).cgColor)
-    var y = body.minY + 40 * unit
-    while y < body.maxY {
-        var x = body.minX + 40 * unit
-        while x < body.maxX {
-            ctx.fillEllipse(in: CGRect(x: x - 5 * unit, y: y - 5 * unit, width: 10 * unit, height: 10 * unit))
-            x += 62 * unit
+    // The infinite canvas: a faint dot grid (left out at tiny sizes, where it would be noise).
+    if size >= 64 {
+        ctx.setFillColor(NSColor.white.withAlphaComponent(0.13).cgColor)
+        let step = 64 * unit, dot = 9 * unit
+        var y = body.minY + step / 2
+        while y < body.maxY {
+            var x = body.minX + step / 2
+            while x < body.maxX {
+                ctx.fillEllipse(in: CGRect(x: x - dot / 2, y: y - dot / 2, width: dot, height: dot))
+                x += step
+            }
+            y += step
         }
-        y += 62 * unit
     }
 
-    // Tabs (y-up coordinates).
-    let root = CGRect(x: 205 * unit, y: 420 * unit, width: 300 * unit, height: 220 * unit)
-    let childA = CGRect(x: 600 * unit, y: 600 * unit, width: 230 * unit, height: 170 * unit)
-    let childB = CGRect(x: 600 * unit, y: 250 * unit, width: 230 * unit, height: 170 * unit)
-
-    // Edges.
-    ctx.setStrokeColor(NSColor(srgbRed: 0.27, green: 0.3, blue: 0.55, alpha: 0.55).cgColor)
-    ctx.setLineWidth(16 * unit)
+    // ∞, thick and white, with a soft shadow; thicker at small sizes so it stays legible.
+    let center = CGPoint(x: s / 2, y: s / 2)
+    let path = infinityPath(center: center, width: 640 * unit)
+    let lineWidth = max(92 * unit, size <= 32 ? 2.6 : 0)
     ctx.setLineCap(.round)
-    for child in [childA, childB] {
-        let start = CGPoint(x: root.maxX, y: root.midY)
-        let end = CGPoint(x: child.minX, y: child.midY)
-        ctx.move(to: start)
-        ctx.addCurve(to: end, control1: CGPoint(x: start.x + 70 * unit, y: start.y), control2: CGPoint(x: end.x - 70 * unit, y: end.y))
-        ctx.strokePath()
-    }
-
-    func tab(_ rect: CGRect, accent: NSColor) {
-        let radius = 30 * unit
-        ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: -8 * unit), blur: 24 * unit, color: NSColor.black.withAlphaComponent(0.22).cgColor)
-        ctx.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
-        ctx.setFillColor(NSColor.white.cgColor)
-        ctx.fillPath()
-        ctx.restoreGState()
-        ctx.saveGState()
-        ctx.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
-        ctx.clip()
-        let header = CGRect(x: rect.minX, y: rect.maxY - rect.height * 0.26, width: rect.width, height: rect.height * 0.26)
-        ctx.setFillColor(accent.cgColor)
-        ctx.fill(header)
-        ctx.setFillColor(NSColor(white: 0.82, alpha: 1).cgColor)
-        for i in 0 ..< 3 {
-            let lineY = rect.minY + rect.height * (0.18 + CGFloat(i) * 0.17)
-            let width = rect.width * (i == 2 ? 0.45 : 0.72)
-            ctx.addPath(CGPath(roundedRect: CGRect(x: rect.minX + rect.width * 0.12, y: lineY, width: width, height: rect.height * 0.07),
-                               cornerWidth: 6 * unit, cornerHeight: 6 * unit, transform: nil))
-            ctx.fillPath()
-        }
-        ctx.restoreGState()
-    }
-    tab(root, accent: NSColor(srgbRed: 0.33, green: 0.36, blue: 0.95, alpha: 1))
-    tab(childA, accent: NSColor(srgbRed: 0.12, green: 0.72, blue: 0.68, alpha: 1))
-    tab(childB, accent: NSColor(srgbRed: 0.96, green: 0.55, blue: 0.2, alpha: 1))
-
-    // A hand-drawn circle around the root, Excalidraw style.
-    ctx.setStrokeColor(NSColor(srgbRed: 0.88, green: 0.19, blue: 0.19, alpha: 0.9).cgColor)
-    ctx.setLineWidth(12 * unit)
-    ctx.addEllipse(in: root.insetBy(dx: -50 * unit, dy: -60 * unit).offsetBy(dx: 6 * unit, dy: -4 * unit))
+    ctx.setLineJoin(.round)
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -8 * unit), blur: 22 * unit, color: NSColor.black.withAlphaComponent(0.28).cgColor)
+    ctx.addPath(path)
+    ctx.setStrokeColor(NSColor.white.cgColor)
+    ctx.setLineWidth(lineWidth)
     ctx.strokePath()
+    ctx.restoreGState()
+
+    // Two "tabs" where the loops are widest: the nodes of the tree.
+    if size >= 64 {
+        for x in [center.x - 214 * unit, center.x + 214 * unit] {
+            let r = 34 * unit
+            ctx.setFillColor(NSColor(srgbRed: 0.27, green: 0.22, blue: 0.72, alpha: 1).cgColor)
+            ctx.fillEllipse(in: CGRect(x: x - r, y: center.y - r, width: 2 * r, height: 2 * r))
+            ctx.setFillColor(NSColor.white.cgColor)
+            let inner = 18 * unit
+            ctx.fillEllipse(in: CGRect(x: x - inner, y: center.y - inner, width: 2 * inner, height: 2 * inner))
+        }
+    }
     ctx.restoreGState()
 
     NSGraphicsContext.restoreGraphicsState()
@@ -114,4 +110,5 @@ for points in [16, 32, 128, 256, 512] {
 let contents: [String: Any] = ["images": images, "info": ["author": "xcode", "version": 1]]
 let json = try! JSONSerialization.data(withJSONObject: contents, options: [.prettyPrinted, .sortedKeys])
 try! json.write(to: output.appendingPathComponent("Contents.json"))
-print("Wrote \(images.count) icon images to \(output.path)")
+if let preview { try! render(size: 512).write(to: preview) }
+print("Wrote \(images.count) icon images to \(output.path)" + (preview.map { " and \($0.path)" } ?? ""))

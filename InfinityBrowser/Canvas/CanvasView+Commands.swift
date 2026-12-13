@@ -16,51 +16,73 @@ extension CanvasView {
     // MARK: Keyboard
 
     override func keyDown(with event: NSEvent) {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let characters = event.charactersIgnoringModifiers?.lowercased() ?? ""
-
-        if event.keyCode == 49 { // space: temporary hand tool
-            if !event.isARepeat { isSpaceHeld = true; window?.invalidateCursorRects(for: self); NSCursor.openHand.set() }
+        if event.keyCode == 49, event.modifierFlags.intersection([.command, .option, .control]).isEmpty { // space: temporary hand tool
+            if !event.isARepeat {
+                isSpaceHeld = true
+                hoveredNodeID = nil
+                window?.invalidateCursorRects(for: self)
+                NSCursor.openHand.set()
+            }
             return
         }
 
-        switch event.keyCode {
-        case 51, 117: // delete, forward delete
-            store.deleteSelection(); return
-        case 53: // escape
-            if store.showingHelp { store.showingHelp = false; return }
-            if !store.selection.isEmpty { store.selection = [] } else { store.tool = .select }
-            return
-        case 36, 76: // return
-            if let id = store.selectedNodeIDs.first {
-                if flags.contains(.command) { store.focusNode(id) } else { focusAddressField(of: id) }
-            } else if let annotation = store.selectedAnnotations.first, annotation.kind.isShape || annotation.kind == .text {
-                beginEditing(annotationID: annotation.id)
-            }
-            return
-        case 123, 124, 125, 126: // arrows nudge
-            let step: CGFloat = flags.contains(.shift) ? 10 * CanvasStore.gridSize / 2 : 1
-            let delta: CGPoint = switch event.keyCode {
-            case 123: CGPoint(x: -step, y: 0)
-            case 124: CGPoint(x: step, y: 0)
-            case 125: CGPoint(x: 0, y: step)
+        let key = KeyEvent(event)
+        let bindings = store.keyBindings
+        if let action = bindings.canvasAction(for: key), performCanvasAction(action) { return }
+
+        // Plain arrows nudge the selection (shift: by a larger step).
+        if let named = key.namedKey, ["left", "right", "up", "down"].contains(named), key.modifiers.isSubset(of: .shift),
+           !store.selection.isEmpty {
+            let step: CGFloat = key.modifiers.contains(.shift) ? store.gridSize * 5 : 1
+            let delta: CGPoint = switch named {
+            case "left": CGPoint(x: -step, y: 0)
+            case "right": CGPoint(x: step, y: 0)
+            case "down": CGPoint(x: 0, y: step)
             default: CGPoint(x: 0, y: -step)
             }
             store.nudgeSelection(by: delta)
             return
-        default:
-            break
         }
 
-        if flags.isEmpty || flags == .shift, let character = characters.first {
-            if flags == .shift, character == "1" || event.characters == "!" { store.zoomToFitAll(); return }
-            if flags == .shift, character == "2" || event.characters == "@" { store.zoomToSelection(); return }
-            if event.characters == "?" { store.showingHelp.toggle(); return }
-            if flags.isEmpty, character == "q" { store.toolLocked.toggle(); return }
-            if flags.isEmpty, character == "g" { store.showGrid.toggle(); return }
-            if flags.isEmpty, let tool = Tool.forKey(character) { store.tool = tool; return }
+        if let tool = bindings.tool(for: key) {
+            store.tool = tool
+            return
         }
         super.keyDown(with: event)
+    }
+
+    /// Runs a `keyboard.canvas` action. Returns false if it doesn't apply right now.
+    func performCanvasAction(_ action: String) -> Bool {
+        switch action {
+        case "navigateLeft": store.navigate(.left)
+        case "navigateRight": store.navigate(.right)
+        case "navigateUp": store.navigate(.up)
+        case "navigateDown": store.navigate(.down)
+        case "toggleToolLock": store.toolLocked.toggle()
+        case "toggleGrid": store.showGrid.toggle()
+        case "showShortcuts": store.showingHelp.toggle()
+        case "zoomToFit": store.zoomToFitAll()
+        case "zoomToSelection": store.zoomToSelection()
+        case "deleteSelection":
+            guard !store.selection.isEmpty else { return false }
+            store.deleteSelection()
+        case "editSelection":
+            if let id = store.selectedNodeIDs.first {
+                focusAddressField(of: id)
+            } else if let annotation = store.selectedAnnotations.first, annotation.kind.isShape || annotation.kind == .text {
+                beginEditing(annotationID: annotation.id)
+            } else {
+                return false
+            }
+        case "deselect":
+            if store.showingHelp { store.showingHelp = false } else if !store.selection.isEmpty { store.selection = [] } else { store.tool = .select }
+        case "newChildTab":
+            guard store.targetNodeID != nil else { return false }
+            store.newChildTab()
+        default:
+            return false
+        }
+        return true
     }
 
     override func keyUp(with event: NSEvent) {
@@ -108,6 +130,11 @@ extension CanvasView {
         } else if let url = pasteboard.readObjects(forClasses: [NSURL.self])?.first as? URL, url.scheme?.hasPrefix("http") == true {
             openTab(url.absoluteString, at: target)
         } else if let string = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !string.isEmpty {
+            // Shapes copied in Excalidraw arrive as its clipboard JSON.
+            if Excalidraw.looksLikeScene(string), let scene = try? Excalidraw.parse(Data(string.utf8)) {
+                store.insert(scene, at: target, actionName: "Paste from Excalidraw")
+                return
+            }
             if !string.contains(" "), !string.contains("\n"), let url = URLInput.url(from: string), url.host() != "duckduckgo.com" {
                 openTab(url.absoluteString, at: target)
             } else {
@@ -147,7 +174,7 @@ extension CanvasView {
     }
 
     func openTab(_ url: String, at world: CGPoint) {
-        let size = BrowserNode.defaultSize
+        let size = config.tabs.defaultSize
         let frame = CGRect(x: world.x - size.width / 2, y: world.y - 20, width: size.width, height: size.height)
         store.addNode(url: url, frame: frame)
     }
@@ -166,22 +193,29 @@ extension CanvasView {
     override func menu(for event: NSEvent) -> NSMenu? {
         let screen = convert(event.locationInWindow, from: nil)
         lastMouseLocation = screen
-        if let id = nodeLabel(at: screen) { return contextMenu(forNode: id) }
+        if let id = groupTitle(at: screen) { return groupMenu(id) }
+        if let id = nodeLabel(at: screen) ?? (tabsAreObjects ? node(at: screen) : nil) { return contextMenu(forNode: id) }
         if let annotation = annotation(at: screen) {
             if !store.selection.contains(annotation.id) { store.selection = [annotation.id] }
             return annotationMenu()
         }
+        if let child = edge(at: screen) { return edgeMenu(child: child) }
         let world = store.camera.toWorld(screen)
         let menu = NSMenu()
         menu.addItem(ClosureMenuItem("New Tab Here", symbol: "plus.square") { [weak self] in
             guard let self else { return }
-            let size = BrowserNode.defaultSize
-            let id = self.store.addNode(url: "", frame: CGRect(origin: world, size: size))
+            let size = self.config.tabs.defaultSize
+            let id = self.store.addNode(url: self.config.browser.newTabURL, frame: CGRect(origin: world, size: size))
             self.focusAddressField(of: id)
         })
         menu.addItem(ClosureMenuItem("Paste", symbol: "doc.on.clipboard") { [weak self] in self?.paste(nil) })
+        if let last = store.document.closedTabs.last {
+            let title = last.nodes.count == 1 ? "Reopen “\(last.nodes[0].displayTitle)”" : "Reopen \(last.nodes.count) Closed Tabs"
+            menu.addItem(ClosureMenuItem(title, symbol: "arrow.uturn.backward") { [weak self] in self?.store.reopenClosedTab() })
+        }
         menu.addItem(.separator())
         menu.addItem(ClosureMenuItem("Tidy Up Tabs", symbol: "rectangle.3.group") { [weak self] in self?.store.tidyUp() })
+        menu.addItem(layoutMenuItem())
         menu.addItem(ClosureMenuItem("Zoom to Fit", symbol: "arrow.up.left.and.arrow.down.right") { [weak self] in self?.store.zoomToFitAll() })
         menu.addItem(ClosureMenuItem("Select All", symbol: "checkmark.rectangle.stack") { [weak self] in self?.store.selectAll() })
         menu.addItem(.separator())
@@ -191,34 +225,88 @@ extension CanvasView {
         return menu
     }
 
+    /// "Arrange As…": a one-off Tidy Up in another layout.
+    func layoutMenuItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "Arrange As", action: nil, keyEquivalent: "")
+        item.image = NSImage(systemSymbolName: "point.3.filled.connected.trianglepath.dotted", accessibilityDescription: nil)
+        let submenu = NSMenu()
+        let options: [(String, LayoutMode, LayoutDirection?)] = [
+            ("Tree, Left to Right", .tree, .right), ("Tree, Top to Bottom", .tree, .down),
+            ("Tree, Right to Left", .tree, .left), ("Tree, Bottom to Top", .tree, .up),
+            ("Mind Map", .mindmap, nil), ("Radial", .radial, nil),
+        ]
+        for (title, mode, direction) in options {
+            submenu.addItem(ClosureMenuItem(title) { [weak self] in self?.store.tidyUp(mode: mode, direction: direction) })
+        }
+        item.submenu = submenu
+        return item
+    }
+
+    func edgeMenu(child: UUID) -> NSMenu {
+        let menu = NSMenu()
+        let parent = store.node(child)?.parentID
+        menu.addItem(ClosureMenuItem("Select Child", symbol: "arrow.down.right.circle") { [weak self] in
+            self?.store.selection = [child]
+            self?.store.revealNode(child)
+        })
+        if let parent {
+            menu.addItem(ClosureMenuItem("Select Parent", symbol: "arrow.up.left.circle") { [weak self] in
+                self?.store.selection = [parent]
+                self?.store.revealNode(parent)
+            })
+        }
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem("Disconnect", symbol: "scissors") { [weak self] in self?.store.connect(child, to: nil) })
+        return menu
+    }
+
     func contextMenu(forNode id: UUID) -> NSMenu {
         if !store.selection.contains(id) { store.selection = [id] }
         let menu = NSMenu()
         let node = store.node(id)
-        menu.addItem(ClosureMenuItem("Focus Tab", symbol: "scope") { [weak self] in self?.store.focusNode(id) })
+        if store.focusModeTabID == id {
+            menu.addItem(ClosureMenuItem("Show Canvas", symbol: "infinity") { [weak self] in self?.store.exitFocusMode() })
+        } else {
+            menu.addItem(ClosureMenuItem("Focus Mode", symbol: "arrow.up.left.and.arrow.down.right") { [weak self] in
+                self?.store.enterFocusMode(id)
+            })
+            menu.addItem(ClosureMenuItem("Zoom to Tab", symbol: "scope") { [weak self] in self?.store.focusNode(id) })
+        }
         menu.addItem(ClosureMenuItem("Fill Window", symbol: "macwindow") { [weak self] in self?.store.fillWindow(with: id) })
+        menu.addItem(ClosureMenuItem("New Child Tab", symbol: "plus.square.on.square") { [weak self] in
+            self?.store.newChildTab(of: id)
+        })
         menu.addItem(ClosureMenuItem("Open Copy as Child", symbol: "arrow.turn.down.right") { [weak self] in
             guard let self, let url = node?.url else { return }
-            self.store.openChild(of: id, url: url, reveal: true)
-        })
-        menu.addItem(ClosureMenuItem("New Child Tab", symbol: "plus.square.on.square") { [weak self] in
-            guard let self else { return }
-            let child = self.store.openChild(of: id, url: "", reveal: true)
-            self.focusAddressField(of: child)
+            self.store.openChild(of: id, url: url, focus: .reveal)
         })
         menu.addItem(.separator())
         menu.addItem(ClosureMenuItem("Select Subtree", symbol: "point.3.connected.trianglepath.dotted") { [weak self] in
             self?.store.selectSubtree(of: id)
         })
+        menu.addItem(ClosureMenuItem("Tidy Up This Tree", symbol: "rectangle.3.group") { [weak self] in
+            guard let self else { return }
+            self.store.tidyUp(roots: [self.store.document.index.root(of: id)])
+        })
         if store.document.hasChildren(id) {
             menu.addItem(ClosureMenuItem(node?.isCollapsed == true ? "Expand Children" : "Collapse Children",
                                          symbol: "chevron.down.circle") { [weak self] in self?.store.toggleCollapsed(id) })
         }
-        menu.addItem(ClosureMenuItem("Detach from Parent", symbol: "scissors") { [weak self] in
-            self?.store.perform("Detach Tab") { doc in
-                if let i = doc.nodeIndex(id) { doc.nodes[i].parentID = nil }
-            }
+        if node?.parentID != nil {
+            menu.addItem(ClosureMenuItem("Detach from Parent", symbol: "scissors") { [weak self] in
+                self?.store.connect(id, to: nil)
+            })
+        }
+        menu.addItem(.separator())
+        let tabs = store.selectedNodeIDs.isEmpty ? [id] : store.selectedNodeIDs
+        menu.addItem(ClosureMenuItem(node?.label == nil ? "Add Label…" : "Edit Label…", symbol: "tag") { [weak self] in
+            self?.store.promptForLabel(tabs)
         })
+        menu.addItem(colorMenuItem(current: node?.color, title: node?.parentID == nil ? "Color (Whole Tree)" : "Color") { [weak self] hex in
+            self?.store.setColor(tabs, color: hex)
+        })
+        menu.addItem(groupingMenuItem())
+        menu.addItem(.separator())
         menu.addItem(ClosureMenuItem("Copy Address", symbol: "link") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(node?.url ?? "", forType: .string)
@@ -233,10 +321,84 @@ extension CanvasView {
         return menu
     }
 
+    /// A palette submenu; `nil` means no color.
+    func colorMenuItem(current: String?, title: String = "Color", set: @escaping (String?) -> Void) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.image = NSImage(systemSymbolName: "paintpalette", accessibilityDescription: nil)
+        let submenu = NSMenu()
+        let none = ClosureMenuItem("None") { set(nil) }
+        none.image = Theme.swatchImage(nil)
+        none.state = current == nil ? .on : .off
+        submenu.addItem(none)
+        submenu.addItem(.separator())
+        for hex in config.edges.treePalette {
+            let swatch = ClosureMenuItem(Theme.colorName(hex)) { set(hex) }
+            swatch.image = Theme.swatchImage(hex)
+            swatch.state = current?.uppercased() == hex.uppercased() ? .on : .off
+            submenu.addItem(swatch)
+        }
+        item.submenu = submenu
+        return item
+    }
+
+    /// "Group" submenu for the selection: new group, add to an existing one, or leave the group.
+    func groupingMenuItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "Group", action: nil, keyEquivalent: "")
+        item.image = NSImage(systemSymbolName: "rectangle.dashed", accessibilityDescription: nil)
+        let submenu = NSMenu()
+        submenu.addItem(ClosureMenuItem("New Group from Selection", symbol: "plus.rectangle.on.rectangle") { [weak self] in
+            self?.store.groupSelection()
+        })
+        let groups = store.document.groups
+        if !groups.isEmpty {
+            submenu.addItem(.separator())
+            for group in groups.prefix(20) {
+                let add = ClosureMenuItem("Add to “\(group.title.isEmpty ? "Untitled" : group.title)”") { [weak self] in
+                    self?.store.addSelection(toGroup: group.id)
+                }
+                add.image = Theme.swatchImage(group.color)
+                submenu.addItem(add)
+            }
+        }
+        if store.selection.contains(where: { store.groupIndex.parent[$0] != nil }) {
+            submenu.addItem(.separator())
+            submenu.addItem(ClosureMenuItem("Remove from Group", symbol: "rectangle.badge.minus") { [weak self] in
+                self?.store.ungroupSelection()
+            })
+        }
+        item.submenu = submenu
+        return item
+    }
+
+    func groupMenu(_ id: UUID) -> NSMenu {
+        if !store.selection.contains(id) { store.selection = [id] }
+        let menu = NSMenu()
+        let group = store.groupIndex.byID[id]
+        menu.addItem(ClosureMenuItem("Rename…", symbol: "pencil") { [weak self] in self?.store.promptForGroupTitle(id) })
+        menu.addItem(colorMenuItem(current: group?.color) { [weak self] hex in self?.store.setGroupColor(id, color: hex) })
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem("Select Contents", symbol: "checkmark.rectangle.stack") { [weak self] in
+            self?.store.selectGroupContents(id)
+        })
+        menu.addItem(ClosureMenuItem("Zoom to Group", symbol: "arrow.up.left.and.arrow.down.right") { [weak self] in
+            guard let self, let rect = self.store.groupLayout.rects[id] else { return }
+            self.store.setCamera(self.store.fittingCamera(rect, padding: 60, maxZoom: 1), animated: true)
+        })
+        menu.addItem(ClosureMenuItem("Group Into New Group", symbol: "rectangle.on.rectangle") { [weak self] in
+            self?.store.groupSelection()
+        })
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem("Ungroup", symbol: "rectangle.dashed") { [weak self] in self?.store.ungroupSelection() })
+        menu.addItem(ClosureMenuItem("Close Tabs in Group", symbol: "xmark.square") { [weak self] in self?.store.closeTabs(inGroup: id) })
+        return menu
+    }
+
     private func annotationMenu() -> NSMenu {
         let menu = NSMenu()
         menu.addItem(ClosureMenuItem("Bring to Front", symbol: "square.3.layers.3d.top.filled") { [weak self] in self?.store.setLayer(.front) })
         menu.addItem(ClosureMenuItem("Send Behind Tabs", symbol: "square.3.layers.3d.bottom.filled") { [weak self] in self?.store.setLayer(.back) })
+        menu.addItem(.separator())
+        menu.addItem(groupingMenuItem())
         menu.addItem(.separator())
         menu.addItem(ClosureMenuItem("Duplicate", symbol: "plus.square.on.square") { [weak self] in self?.store.duplicateSelection() })
         menu.addItem(ClosureMenuItem("Copy", symbol: "doc.on.doc") { [weak self] in self?.copy(nil) })
@@ -254,7 +416,10 @@ extension CanvasView {
         let point = store.camera.toWorld(convert(sender.draggingLocation, from: nil))
         let pasteboard = sender.draggingPasteboard
         if let urls = pasteboard.readObjects(forClasses: [NSURL.self]) as? [URL], !urls.isEmpty {
-            for (i, url) in urls.enumerated() {
+            // Excalidraw drawings dropped from Finder are added to the canvas.
+            let drawings = urls.filter { $0.isFileURL && $0.pathExtension.lowercased() == "excalidraw" }
+            for url in drawings { store.importFile(url, at: point) }
+            for (i, url) in urls.filter({ !drawings.contains($0) }).enumerated() {
                 openTab(url.absoluteString, at: point + CGPoint(x: CGFloat(i) * 60, y: CGFloat(i) * 60))
             }
             return true

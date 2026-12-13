@@ -15,6 +15,13 @@ public struct BrowserNode: Codable, Equatable, Identifiable, Sendable {
     public var url: String
     public var title: String
     public var isCollapsed: Bool
+    /// The tab's color ("#RRGGBB"). On a root it also colors the edges of its whole tree.
+    public var color: String?
+    /// A name you give the tab, shown as a chip next to the page title.
+    public var label: String?
+    /// WebKit page zoom (1 = 100%).
+    public var pageZoom: CGFloat
+    public var createdAt: Date?
 
     public init(
         id: UUID = UUID(),
@@ -22,7 +29,11 @@ public struct BrowserNode: Codable, Equatable, Identifiable, Sendable {
         frame: CGRect,
         url: String = "",
         title: String = "",
-        isCollapsed: Bool = false
+        isCollapsed: Bool = false,
+        color: String? = nil,
+        pageZoom: CGFloat = 1,
+        createdAt: Date? = nil,
+        label: String? = nil
     ) {
         self.id = id
         self.parentID = parentID
@@ -30,6 +41,27 @@ public struct BrowserNode: Codable, Equatable, Identifiable, Sendable {
         self.url = url
         self.title = title
         self.isCollapsed = isCollapsed
+        self.color = color
+        self.label = label
+        self.pageZoom = pageZoom
+        self.createdAt = createdAt
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, parentID, frame, url, title, isCollapsed, color, label, pageZoom, createdAt }
+
+    /// Tolerant: only `id` and `frame` are required, so files from older and newer versions load.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        frame = try c.decode(CGRect.self, forKey: .frame)
+        parentID = try? c.decodeIfPresent(UUID.self, forKey: .parentID)
+        url = (try? c.decodeIfPresent(String.self, forKey: .url)) ?? ""
+        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+        isCollapsed = (try? c.decodeIfPresent(Bool.self, forKey: .isCollapsed)) ?? false
+        color = try? c.decodeIfPresent(String.self, forKey: .color)
+        label = try? c.decodeIfPresent(String.self, forKey: .label)
+        pageZoom = (try? c.decodeIfPresent(CGFloat.self, forKey: .pageZoom)) ?? 1
+        createdAt = try? c.decodeIfPresent(Date.self, forKey: .createdAt)
     }
 
     /// A short label for the tab: its title, else its host, else a placeholder.
@@ -37,6 +69,12 @@ public struct BrowserNode: Codable, Equatable, Identifiable, Sendable {
         if !title.isEmpty { return title }
         if let host = URL(string: url)?.host(), !host.isEmpty { return host }
         return url.isEmpty ? "New Tab" : url
+    }
+
+    /// The label you gave the tab if any, else `displayTitle`.
+    public var displayName: String {
+        if let label, !label.isEmpty { return label }
+        return displayTitle
     }
 }
 
@@ -181,20 +219,206 @@ public struct Annotation: Codable, Equatable, Identifiable, Sendable {
 // MARK: - Document
 
 public struct CanvasDocument: Codable, Equatable, Sendable {
+    public static let currentVersion = 2
+
     public var version: Int
     public var nodes: [BrowserNode]
     public var annotations: [Annotation]
     public var camera: Camera
+    /// The tab that had keyboard focus, restored on launch.
+    public var activeNodeID: UUID?
+    /// Recently closed tabs (newest last), for Reopen Closed Tab.
+    public var closedTabs: [ClosedTabs]
+    /// Named regions around tabs and drawings; they can nest.
+    public var groups: [TabGroup]
+    /// The tab shown in focus mode when the canvas was saved, if any.
+    public var focusModeTabID: UUID?
 
     public init(
-        version: Int = 1,
+        version: Int = CanvasDocument.currentVersion,
         nodes: [BrowserNode] = [],
         annotations: [Annotation] = [],
-        camera: Camera = Camera(origin: CGPoint(x: -80, y: -120), zoom: 0.75)
+        camera: Camera = Camera(origin: CGPoint(x: -80, y: -120), zoom: 0.75),
+        activeNodeID: UUID? = nil,
+        closedTabs: [ClosedTabs] = [],
+        groups: [TabGroup] = []
     ) {
         self.version = version
         self.nodes = nodes
         self.annotations = annotations
         self.camera = camera
+        self.activeNodeID = activeNodeID
+        self.closedTabs = closedTabs
+        self.groups = groups
+    }
+
+    private enum CodingKeys: String, CodingKey { case version, nodes, annotations, camera, activeNodeID, closedTabs, groups, focusModeTabID }
+
+    /// Lossy: a damaged tab or drawing is skipped instead of failing the whole file.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
+        nodes = (try c.decodeIfPresent(LossyArray<BrowserNode>.self, forKey: .nodes))?.elements ?? []
+        annotations = (try? c.decodeIfPresent(LossyArray<Annotation>.self, forKey: .annotations))?.elements ?? []
+        camera = (try? c.decodeIfPresent(Camera.self, forKey: .camera)) ?? Camera(origin: CGPoint(x: -80, y: -120), zoom: 0.75)
+        activeNodeID = try? c.decodeIfPresent(UUID.self, forKey: .activeNodeID)
+        closedTabs = (try? c.decodeIfPresent(LossyArray<ClosedTabs>.self, forKey: .closedTabs))?.elements ?? []
+        groups = (try? c.decodeIfPresent(LossyArray<TabGroup>.self, forKey: .groups))?.elements ?? []
+        focusModeTabID = try? c.decodeIfPresent(UUID.self, forKey: .focusModeTabID)
+        version = max(version, CanvasDocument.currentVersion)
+    }
+
+    /// Replaces non-finite numbers (which JSON cannot store) and absurd sizes, drops duplicate ids
+    /// and breaks parent cycles, so that saving can never fail and loading never crashes.
+    public func sanitized() -> CanvasDocument {
+        func finite(_ v: CGFloat, _ fallback: CGFloat = 0) -> CGFloat { v.isFinite ? v : fallback }
+        func clean(_ r: CGRect, minimum: CGSize) -> CGRect {
+            CGRect(x: clamp(finite(r.origin.x), -1e7, 1e7), y: clamp(finite(r.origin.y), -1e7, 1e7),
+                   width: clamp(finite(r.width, minimum.width), minimum.width, 1e5),
+                   height: clamp(finite(r.height, minimum.height), minimum.height, 1e5))
+        }
+        var doc = self
+        var seen = Set<UUID>()
+        doc.nodes = nodes.filter { seen.insert($0.id).inserted }.map { node in
+            var n = node
+            n.frame = clean(node.frame, minimum: CGSize(width: 40, height: 40))
+            n.pageZoom = clamp(finite(node.pageZoom, 1), 0.25, 5)
+            if n.parentID == n.id { n.parentID = nil }
+            return n
+        }
+        // Break parent cycles: walk up from every node; a revisit means a cycle.
+        let ids = Set(doc.nodes.map(\.id))
+        var parentOf = Dictionary(doc.nodes.map { ($0.id, $0.parentID) }, uniquingKeysWith: { a, _ in a })
+        for i in doc.nodes.indices {
+            var visited: Set<UUID> = [doc.nodes[i].id]
+            var current = parentOf[doc.nodes[i].id] ?? nil
+            while let p = current, ids.contains(p) {
+                if !visited.insert(p).inserted {
+                    doc.nodes[i].parentID = nil
+                    parentOf[doc.nodes[i].id] = .some(nil)
+                    break
+                }
+                current = parentOf[p] ?? nil
+            }
+        }
+        var seenAnnotations = Set<UUID>()
+        doc.annotations = annotations.filter { seenAnnotations.insert($0.id).inserted }.map { a in
+            var a = a
+            a.rect = CGRect(x: finite(a.rect.minX), y: finite(a.rect.minY), width: finite(a.rect.width), height: finite(a.rect.height))
+            a.points = a.points.filter { $0.x.isFinite && $0.y.isFinite }
+            a.scale = clamp(finite(a.scale, 1), 0.01, 100)
+            a.style.strokeWidth = finite(a.style.strokeWidth, 2)
+            a.style.fontSize = finite(a.style.fontSize, 28)
+            a.style.opacity = clamp(finite(a.style.opacity, 1), 0, 1)
+            return a
+        }
+        let zoom = finite(camera.zoom, 1)
+        doc.camera = Camera(origin: CGPoint(x: clamp(finite(camera.origin.x), -1e7, 1e7), y: clamp(finite(camera.origin.y), -1e7, 1e7)),
+                            zoom: zoom > 0 ? zoom : 1)
+        if let active = activeNodeID, !ids.contains(active) { doc.activeNodeID = nil }
+        doc.closedTabs = closedTabs.map { entry in
+            var e = entry
+            e.nodes = entry.nodes.map { var n = $0; n.frame = clean(n.frame, minimum: CGSize(width: 40, height: 40)); n.pageZoom = clamp(finite(n.pageZoom, 1), 0.25, 5); return n }
+            return e
+        }
+        doc.pruneGroups()
+        return doc
     }
 }
+
+/// Tabs closed together (a tab and possibly its subtree), remembered for Reopen Closed Tab.
+public struct ClosedTabs: Codable, Equatable, Sendable {
+    public var nodes: [BrowserNode]
+    public var closedAt: Date
+    /// Children that stayed open and moved up to the grandparent: child id → the closed tab it belonged to.
+    /// Reopening puts them back.
+    public var adoptedChildren: [UUID: UUID]
+    /// The group each closed tab was in, so reopening puts it back.
+    public var groupOf: [UUID: UUID]
+
+    public init(nodes: [BrowserNode], closedAt: Date = Date(), adoptedChildren: [UUID: UUID] = [:], groupOf: [UUID: UUID] = [:]) {
+        self.nodes = nodes
+        self.closedAt = closedAt
+        self.adoptedChildren = adoptedChildren
+        self.groupOf = groupOf
+    }
+
+    private enum CodingKeys: String, CodingKey { case nodes, closedAt, adoptedChildren, groupOf }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        nodes = try c.decode(LossyArray<BrowserNode>.self, forKey: .nodes).elements
+        closedAt = (try? c.decodeIfPresent(Date.self, forKey: .closedAt)) ?? Date(timeIntervalSince1970: 0)
+        adoptedChildren = (try? c.decodeIfPresent([UUID: UUID].self, forKey: .adoptedChildren)) ?? [:]
+        groupOf = (try? c.decodeIfPresent([UUID: UUID].self, forKey: .groupOf)) ?? [:]
+    }
+}
+
+public extension CanvasDocument {
+    /// Closes `ids`, remembering them (and which open children they had) for `reopenLastClosed`.
+    mutating func close(_ ids: Set<UUID>, remember limit: Int, now: Date = Date()) {
+        guard !ids.isEmpty else { return }
+        let closed = nodes.filter { ids.contains($0.id) }
+        var adopted: [UUID: UUID] = [:]
+        for node in nodes where !ids.contains(node.id) {
+            if let parent = node.parentID, ids.contains(parent) { adopted[node.id] = parent }
+        }
+        let groupIndex = GroupIndex(self)
+        var groupOf: [UUID: UUID] = [:]
+        for node in closed { if let group = groupIndex.parent[node.id] { groupOf[node.id] = group } }
+        removeNodes(ids)
+        guard limit > 0, !closed.isEmpty else { return }
+        closedTabs.append(ClosedTabs(nodes: closed, closedAt: now, adoptedChildren: adopted, groupOf: groupOf))
+        if closedTabs.count > limit { closedTabs.removeFirst(closedTabs.count - limit) }
+    }
+
+    /// Brings back the most recently closed tabs where they were. Returns their ids (topmost first).
+    @discardableResult
+    mutating func reopenLastClosed() -> [UUID] {
+        guard let entry = closedTabs.popLast() else { return [] }
+        let reopened = Set(entry.nodes.map(\.id))
+        var existing = Set(nodes.map(\.id))
+        var restored: [UUID] = []
+        for var node in entry.nodes where !existing.contains(node.id) {
+            if let parent = node.parentID, !existing.contains(parent), !reopened.contains(parent) { node.parentID = nil }
+            nodes.append(node)
+            existing.insert(node.id)
+            restored.append(node.id)
+        }
+        // Children that moved up when their parent closed go back to it (unless they were moved since).
+        for (child, parent) in entry.adoptedChildren where existing.contains(parent) {
+            guard let i = nodeIndex(child) else { continue }
+            let originalGrandparent = entry.nodes.first { $0.id == parent }?.parentID
+            if nodes[i].parentID == originalGrandparent || nodes[i].parentID == nil { nodes[i].parentID = parent }
+        }
+        // Back into their groups, if those still exist.
+        for id in restored {
+            guard let group = entry.groupOf[id], let g = groups.firstIndex(where: { $0.id == group }) else { continue }
+            if !groups[g].members.contains(id) { groups[g].members.append(id) }
+        }
+        let index = TreeIndex(self)
+        return restored.sorted { index.depth(of: $0) < index.depth(of: $1) }
+    }
+}
+
+/// Decodes an array, skipping elements that fail to decode.
+public struct LossyArray<Element: Decodable>: Decodable {
+    public var elements: [Element]
+
+    private struct Skip: Decodable {}
+
+    public init(from decoder: Decoder) throws {
+        var container = try decoder.unkeyedContainer()
+        var elements: [Element] = []
+        while !container.isAtEnd {
+            if let element = try? container.decode(Element.self) {
+                elements.append(element)
+            } else {
+                _ = try? container.decode(Skip.self)
+            }
+        }
+        self.elements = elements
+    }
+}
+
+extension LossyArray: Sendable where Element: Sendable {}

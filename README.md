@@ -3,12 +3,12 @@
 <h1 align="center">Infinity Browser</h1>
 
 <p align="center">
-A native macOS browser where every tab is a node in a tree, laid out on an infinite canvas —<br>
-with Excalidraw-style drawing, arrows and notes right next to your pages.
+A native macOS browser where every tab is a node in a tree, laid out on an infinite canvas,<br>
+with Excalidraw-style drawing, groups and notes right next to your pages.
 </p>
 
 > **Credit where it's due:** this project is a homage to and was directly inspired by
-> **[Canvas browser](https://canvasbrowser.io)** — *"Your canvas, your internet"* — by
+> **[Canvas browser](https://canvasbrowser.io)** (*"Your canvas, your internet"*) by
 > [@joaodmj](https://x.com/joaodmj). If you like the idea, go join their waitlist.
 > Infinity Browser is an independent, open-source re-imagining and is not affiliated with Canvas browser.
 
@@ -17,46 +17,66 @@ with Excalidraw-style drawing, arrows and notes right next to your pages.
 ## What it does
 
 - **Tabs are nodes, links are edges.** ⌘-click a link (or follow a `target="_blank"` link,
-  `window.open()`, or *Open Link in New Window*) and the page opens as a **child tab** to the
-  right of its parent, connected by a curved edge. Your browsing history becomes a visible tree.
+  `window.open()`, or *Open Link in New Window*) and the page opens as a **child tab** next to its
+  parent, connected by an edge. Drag the **⊕** handle beside a tab to open a new child exactly
+  where you drop it, or drop it on another tab to connect the two. Your browsing becomes a visible tree.
+- **Focus mode.** Double-click a tab's header, press **⇧⌘\\**, or keep pinching out on a tab that
+  fills the window: the page fills the window at 100%, like a tab in Safari, with a slim bar in the
+  title bar showing its parents and children. Nothing on the canvas gets in the way while you read.
+  When a page opens a new tab, the canvas **peeks** in for a moment so you see the tree grow, then
+  the new tab fills the window. Pinch in (or ⇧⌘\\ again) to go back to the canvas.
 - **Infinite canvas.** Pan with two-finger scroll, space-drag or the hand tool; pinch or ⌘-scroll to
-  zoom from 4% to 400%. Pages are real, live `WKWebView`s that keep their layout at every zoom level.
-- **Excalidraw-style annotations.** Rectangles, diamonds, ellipses, arrows, lines, freehand ink and
+  zoom from 4% to 400%. Pages are live `WKWebView`s that keep their layout at every zoom level.
+- **Labels, colors and groups.** Give a tab a short label (⌥⌘N) and a color; a root tab's color
+  colors its whole tree. Select tabs and drawings and press ⌘G to put them in a named, tinted
+  **group**; groups nest, move as one, and new tabs opened from a grouped tab join its group.
+- **Excalidraw-style drawing.** Rectangles, diamonds, ellipses, arrows, lines, freehand ink and
   text, with a hand-drawn look (adjustable *sloppiness*), hachure / cross-hatch / solid fills,
-  stroke widths and styles, hand-drawn / normal / code fonts, opacity, and labels inside shapes.
-  Drawings can sit above or behind tabs.
-- **Arrange things.** Drag tabs by their header or floating title, resize from the corners,
-  smart alignment guides while dragging (hold ⌥ to disable), snap-to-grid, align & distribute,
-  and **Tidy Up** — an animated, automatic left-to-right tree layout.
-- **Tree tools.** Collapse/expand a tab's children, select a whole subtree, detach a tab from its
-  parent, close a tab with or without its children.
-- **Find anything.** ⌘K opens a quick switcher that searches tab titles and addresses and flies
-  the camera there; a minimap shows the whole canvas and can be dragged to navigate.
-- **Feels native.** Undo/redo for everything, copy/paste (paste a link → new tab, paste text →
-  note), drag links onto the canvas, context menus, light & dark mode, Liquid Glass chrome.
-- **Accessible.** VoiceOver labels for tools, tabs and controls; respects *Reduce Motion* and
-  *Increase Contrast*; everything is reachable from the keyboard and the menu bar.
-- **Fast.** Tabs that are off-screen are not loaded until you scroll to them, drawings are cached
-  as paths, and the canvas autosaves in the background.
+  stroke styles, hand-drawn / normal / code fonts, opacity and labels inside shapes, above or
+  behind tabs.
+- **Real Excalidraw interop.** Copy shapes in [excalidraw.com](https://excalidraw.com) and paste
+  them onto the canvas, or **Copy as Excalidraw** (⇧⌘C) and paste into Excalidraw. Open and save
+  `.excalidraw` files (or drop them onto the canvas): tabs become linked cards, groups become
+  frames, and both come back as tabs and groups when re-imported.
+- **Arrange things.** Smart alignment guides while dragging (hold ⌥ to disable), snap-to-grid,
+  align & distribute, and **Tidy Up**: an animated automatic layout (tree, mind map or radial,
+  in any direction). Optionally re-layout the tree every time a child opens.
+- **Find anything.** ⌘K searches titles, addresses, labels and group names and flies the camera
+  there. The minimap shows the whole canvas, with the same edges, colors and groups as the canvas.
+- **Nothing gets lost.** The canvas autosaves in the background with atomic writes, keeps rolling
+  and daily backups (File ▸ Restore from Backup), recovers from a damaged file automatically, restores
+  every tab's back/forward history and scroll position, and ⇧⌘T reopens closed tabs together with
+  their children and group.
+- **One config file for everything.** `~/.config/infinitybrowser/config.json` (JSON with comments)
+  controls appearance, grid, tabs, edges, groups, focus mode, layout, spawning, camera, snapping,
+  minimap, drawing defaults, browsing, **every keyboard shortcut**, persistence and performance.
+  Changes apply as soon as you save; mistakes are reported in the window and fall back to defaults.
+- **Fast.** Off-screen tabs load lazily (nearest first, a few per frame), far-away tabs
+  **hibernate** to free memory and come back with their history, zoomed-out tabs are shown as
+  snapshots, the minimap and shadows are cached bitmaps, and saving happens off the main thread.
+- **Accessible.** VoiceOver labels for tools, tabs, groups and controls; announcements for focus
+  mode; respects *Reduce Motion* and *Increase Contrast*; everything is reachable from the keyboard
+  and the menu bar.
 - **Private by default.** No accounts, no telemetry. The canvas is a JSON file in the app's sandbox;
-  searches go to DuckDuckGo. Import/Export lets you move canvases around.
+  searches go to DuckDuckGo (configurable).
 
-It does **not** reimplement a browser engine — it is a thin, native AppKit/SwiftUI shell around
+It does **not** reimplement a browser engine. It is a thin, native AppKit/SwiftUI shell around
 WebKit, so pages behave exactly like they do in Safari.
 
 ## Keyboard shortcuts
 
-Press **?** in the app for the full cheat sheet.
+Press **?** in the app for the full cheat sheet. Every shortcut can be changed in the config file.
 
 | Tabs | | Canvas | |
 |---|---|---|---|
-| New tab | ⌘T | Pan | scroll · space-drag · H |
-| New child tab | ⌥⌘T | Zoom | pinch · ⌘-scroll · ⌘= / ⌘− |
-| Open link as child | ⌘-click (⇧⌘-click to jump) | Fit all / selection | ⇧1 · ⇧2 |
-| Address bar | ⌘L | Actual size | ⌘0 |
-| Focus tab | ⌘↩ · double-click title | Tidy up tree | ⌥⌘L |
-| Find tab | ⌘K | Grid / snap | G · ⇧⌘' |
-| Back / Forward / Reload | ⌘[ · ⌘] · ⌘R | Minimap | ⇧⌘M |
+| New tab · child tab | ⌘T · ⌥⌘T | Pan | scroll · space-drag · H |
+| Open link as child | ⌘-click (⇧⌘-click to jump) | Zoom | pinch · ⌘-scroll · ⌘= / ⌘− |
+| **Focus mode** | ⇧⌘\\ · double-click header · pinch | Fit all / selection | ⇧1 · ⇧2 |
+| Zoom to tab | ⌘↩ | Tidy up | ⌥⌘L |
+| Address bar | ⌘L | Grid / snap | G · ⇧⌘' |
+| Find tab | ⌘K | Minimap | ⇧⌘M |
+| Label tab | ⌥⌘N | Group / ungroup | ⌘G · ⇧⌘G |
+| Reopen closed tab | ⇧⌘T | Copy as Excalidraw | ⇧⌘C |
 
 | Drawing | | Editing | |
 |---|---|---|---|
@@ -68,46 +88,94 @@ Press **?** in the app for the full cheat sheet.
 | Keep tool active | Q | Square / straight angles | hold ⇧ |
 
 Single-key shortcuts only apply while the canvas has focus, so typing into web pages is never hijacked.
+In focus mode, ⌘= / ⌘− / ⌘0 zoom the page, as in any browser.
 
-## Building
+## Configuration
 
-Requirements: macOS 26 or later, Xcode 26 or later.
+Settings ▸ **Open Settings** (⌘,) creates `~/.config/infinitybrowser/config.json` with every
+setting and its default, documented inline. Delete anything you don't want to change. A few examples:
 
-```bash
-make run    # build (Debug) and launch
-make test   # run the unit tests of the canvas core
+```jsonc
+{
+  "edges": { "style": "elbow", "arrowheads": true },          // curved | elbow | straight
+  "layout": { "mode": "mindmap", "direction": "down" },       // tree | mindmap | radial
+  "spawn": { "autoLayout": "tree", "commandClick": "reveal" },
+  "focusMode": { "newTabs": "follow", "backgroundTabs": "stay" }, // peek | follow | stay | canvas
+  "tabs": { "maxLiveTabs": 25, "hibernateAfterSeconds": 300 },
+  "keyboard": { "menu": { "toggleFocusMode": "cmd+return", "focusTab": "" } }
+}
 ```
 
-Or open `InfinityBrowser.xcodeproj` in Xcode and press ⌘R. The project file is generated from
-`project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`make project`).
+## Where your data lives
+
+| What | Where |
+|---|---|
+| Config | `~/.config/infinitybrowser/config.json` |
+| Canvas | `~/Library/Containers/io.github.thomascamminady.InfinityBrowser/Data/Library/Application Support/InfinityBrowser/canvas.json` |
+| Backups, tab history | the `Backups` and `Sessions` folders next to it (File ▸ Show Canvas Data in Finder) |
+
+## Building and testing
+
+Requirements: macOS 26 or later, Xcode 26 or later. `make help` lists everything.
+
+```bash
+make run        # build (Debug) and launch
+make test       # core tests (swift test) and app tests (xcodebuild test)
+make bench      # core benchmark: layout, routing, encoding at 100–5000 tabs
+make bench-app  # rendering benchmark in the real app (TABS=300), writes build/benchmark.json
+make icon       # re-render the ∞ app icon
+```
+
+The project file is generated from `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen)
+(`make project`). CI runs both test suites on every push; every push to `main` also builds the app
+(downloadable from the workflow run), and pushing a `v*` tag publishes a GitHub release with a zipped app.
+
+### Performance
+
+`make bench-app` opens a scratch canvas with N tabs, drives pan, zoom, overview, drag and tidy-up
+phases, and reports frames per second and per-frame work. On an Apple-silicon MacBook (Release build):
+
+| Phase | 300 tabs: fps · work p50 | 1000 tabs: fps · work p50 |
+|---|---|---|
+| Pan at 100% | 89 · 5.9 ms | 59 · 9.3 ms |
+| Zoom in and out | 56 · 8.6 ms | 27 · 9.8 ms |
+| Pan zoomed out (overview) | 63 · 11.6 ms | 41 · 20.9 ms |
+| Drag a tab | 90 · 7.0 ms | 56 · 14.6 ms |
 
 ## How it is built
 
 ```
-CanvasCore/            Swift package, no UI: pure, unit-tested logic
-  Camera.swift         world ↔ screen transforms, zoom around a point, fit & fly-to interpolation
-  Document.swift       tabs (BrowserNode), annotations, the Codable canvas document
-  Tree.swift           tree queries, collapse visibility, child placement, tidy tree layout
-  Sketch.swift         seeded rough.js-style hand-drawn paths, hachure fills, arrowheads
-  Arrange.swift        align / distribute, smart-guide snapping, annotation hit testing
-  URLInput.swift       address bar parsing: URL, host, localhost or search
+CanvasCore/              Swift package, no UI: pure, unit-tested logic
+  Camera.swift           world ↔ screen transforms, zoom around a point, fit & fly-to
+  Document.swift         tabs, drawings, closed-tab history; tolerant Codable document
+  Tree.swift, Layout…    tree queries, collapse, tidy layouts (tree, mind map, radial)
+  Edges.swift, Spawn…    edge routing, where new tabs go, minimap projection
+  Groups.swift           nested groups, bounds, pruning
+  Excalidraw.swift       .excalidraw / clipboard import and export
+  Hibernation.swift      which tabs to unload
+  Config/                the config model, loader (JSONC, deep merge), validation, template
+  Persistence…           atomic saves, backups, recovery
+  Sketch.swift           seeded rough.js-style hand-drawn paths and fills
+CanvasBench/             command-line benchmark of the core
 InfinityBrowser/
-  Store/               @Observable CanvasStore: document, camera, selection, tools, undo, autosave
-  Canvas/              AppKit: CanvasView (grid, edges, gestures, animation), NodeView (WKWebView tab),
-                       OverlayView (drawings, labels, selection), inline text editing, menus, drag & drop
-  UI/                  SwiftUI chrome: toolbar, style panel, zoom controls, minimap, tab switcher, help
+  Store/                 @Observable CanvasStore: document, camera, selection, undo, focus mode, autosave
+  Canvas/                AppKit: CanvasView (grid, edges, gestures, animation), NodeView (WKWebView tab),
+                         OverlayView (drawings, labels, selection), menus, drag & drop
+  UI/                    SwiftUI chrome: toolbar, focus bar, style panel, minimap, tab switcher, help
 ```
 
 Each tab is an `NSView` whose **bounds** are the tab's size in canvas units and whose **frame** is
-its on-screen rectangle, so AppKit scales the live web view without WebKit ever re-laying out the
-page while you zoom.
+its on-screen rectangle, so AppKit scales the live web view without WebKit re-laying out the page
+while you zoom. In focus mode the bounds become the window's size, so the page lays out at 100%.
+
+See [docs/EXPLORATION.md](docs/EXPLORATION.md) for similar projects and the design options considered.
 
 ## Acknowledgements
 
-- [Canvas browser](https://canvasbrowser.io) by [@joaodmj](https://x.com/joaodmj) — the idea and the inspiration.
-- [Excalidraw](https://excalidraw.com) and [rough.js](https://roughjs.com) — the hand-drawn aesthetic and
-  interaction model that the annotation tools follow (no code is shared; the sketch renderer is a
-  small independent implementation).
+- [Canvas browser](https://canvasbrowser.io) by [@joaodmj](https://x.com/joaodmj), for the idea and the inspiration.
+- [Excalidraw](https://excalidraw.com) and [rough.js](https://roughjs.com), for the hand-drawn aesthetic and
+  interaction model that the drawing tools follow. No code is shared; the sketch renderer is a
+  small independent implementation, and the `.excalidraw` support follows the public file format.
 
 ## License
 

@@ -51,6 +51,9 @@ targets:
         com.apple.security.device.camera: true
         com.apple.security.device.audio-input: true
         com.apple.security.print: true
+        # The config file lives outside the sandbox container, in ~/.config/infinitybrowser/.
+        com.apple.security.temporary-exception.files.home-relative-path.read-write:
+          - /.config/infinitybrowser/
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.thomascamminady.InfinityBrowser
@@ -63,11 +66,36 @@ targets:
         ENABLE_HARDENED_RUNTIME: NO
         COMBINE_HIDPI_IMAGES: YES
 
+  InfinityBrowserTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: InfinityBrowserTests
+    dependencies:
+      - target: InfinityBrowser
+      - package: CanvasCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.thomascamminady.InfinityBrowserTests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/InfinityBrowser.app/Contents/MacOS/InfinityBrowser
+        BUNDLE_LOADER: $(TEST_HOST)
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+
 schemes:
   InfinityBrowser:
     build:
       targets:
         InfinityBrowser: all
+        InfinityBrowserTests: [test]
+    test:
+      config: Debug
+      targets:
+        - InfinityBrowserTests
+      environmentVariables:
+        INFINITYBROWSER_TESTING: "1"
     run:
       config: Debug
     archive:

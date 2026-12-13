@@ -1,0 +1,142 @@
+import AppKit
+import CanvasCore
+
+/// Focus mode: one tab fills the window at 100%, like a tab in any other browser. Reading stays
+/// undisturbed; the canvas comes back when asked for (⇧⌘\, pinch in, double-click the header)
+/// or, briefly, when a page opens a new tab (`focusMode.newTabs`).
+extension CanvasStore {
+    var isInFocusMode: Bool { focusModeTabID != nil }
+
+    /// Fills the window with `id` (or the active tab).
+    func enterFocusMode(_ id: UUID? = nil, animated: Bool = true) {
+        cancelPeek()
+        guard let id = id ?? targetNodeID, node(id) != nil else { NSSound.beep(); return }
+        if focusModeTabID != nil { return switchFocusMode(to: id) }
+        expandAncestors(of: id)
+        preFocusCamera = camera
+        tool = .select
+        selection = [id]
+        activeNodeID = id
+        canvas?.bringToFront(id)
+        focusModeTabID = id
+        canvas?.focusModeDidChange(from: nil, to: id, exitCamera: nil, animated: animated)
+        announce("Focus mode: \(node(id)?.displayName ?? "tab")")
+        scheduleSave()
+    }
+
+    /// Back to the canvas, which shows the tab in its surroundings (or `camera`).
+    func exitFocusMode(to camera: Camera? = nil, animated: Bool = true) {
+        cancelPeek()
+        guard let id = focusModeTabID else { return }
+        let target = camera ?? exitCamera(for: id)
+        focusModeTabID = nil
+        preFocusCamera = nil
+        focusBarHighlight = nil
+        if let canvas {
+            canvas.focusModeDidChange(from: id, to: nil, exitCamera: target, animated: animated)
+        } else {
+            self.camera = target
+        }
+        announce("Canvas")
+        scheduleSave()
+    }
+
+    func toggleFocusMode() {
+        if isInFocusMode { exitFocusMode() } else { enterFocusMode() }
+    }
+
+    /// Shows another tab in focus mode (tree bar, ⌃Tab, the tab switcher).
+    func switchFocusMode(to id: UUID) {
+        cancelPeek()
+        guard let old = focusModeTabID, old != id, node(id) != nil else { return }
+        expandAncestors(of: id)
+        selection = [id]
+        activeNodeID = id
+        focusModeTabID = id
+        if focusBarHighlight == id { focusBarHighlight = nil }
+        canvas?.focusModeSwitched(from: old, to: id)
+        announce(node(id)?.displayName ?? "Tab")
+        scheduleSave()
+    }
+
+    /// A tab was opened while in focus mode; `focusMode.newTabs` / `backgroundTabs` decide what happens.
+    func focusModeOpened(_ id: UUID, parent: UUID?, background: Bool) {
+        let fm = config.focusMode
+        switch background ? fm.backgroundTabs : fm.newTabs {
+        case .stay:
+            focusBarHighlight = id
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+                if self?.focusBarHighlight == id { self?.focusBarHighlight = nil }
+            }
+        case .follow:
+            switchFocusMode(to: id)
+        case .canvas:
+            exitFocusMode(to: cameraShowing(id, parent: parent))
+            selection = [id]
+            activeNodeID = id
+        case .peek:
+            exitFocusMode(to: cameraShowing(id, parent: parent))
+            selection = [id]
+            activeNodeID = id
+            // Long enough to see the tab grow out of its parent, then into the new tab.
+            let reduce = canvas?.reduceMotion ?? false
+            let delay = reduce ? 0.15 : fm.animationDuration + max(fm.peekSeconds, config.spawn.animate ? config.spawn.animationDuration : 0)
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.focusModeTabID == nil, self.node(id) != nil else { return }
+                self.pendingPeek = nil
+                self.enterFocusMode(id)
+            }
+            pendingPeek = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        }
+    }
+
+    /// Stops a peek from returning to focus mode (the user started doing something on the canvas).
+    func cancelPeek() {
+        pendingPeek?.cancel()
+        pendingPeek = nil
+    }
+
+    /// The focused tab's ancestors (root first), and its children, for the tree bar.
+    var focusPath: (ancestors: [BrowserNode], current: BrowserNode, children: [BrowserNode])? {
+        guard let id = focusModeTabID, let current = node(id) else { return nil }
+        let ancestors = document.ancestors(of: id).reversed().compactMap { node($0) }
+        return (ancestors, current, document.index.children(of: id))
+    }
+
+    // MARK: Helpers
+
+    /// Where the camera goes when leaving focus mode: back where it was if the tab is in view
+    /// there, otherwise centered on the tab with some of its surroundings.
+    func exitCamera(for id: UUID) -> Camera {
+        guard let node = node(id), viewSize.width > 0 else { return preFocusCamera ?? camera }
+        if let previous = preFocusCamera {
+            let visible = previous.visibleWorldRect(viewSize: viewSize)
+            let overlap = visible.intersection(node.frame)
+            if !overlap.isNull, overlap.width * overlap.height > 0.5 * node.frame.width * node.frame.height { return previous }
+        }
+        return fittingCamera(node.frame, padding: max(80, min(viewSize.width, viewSize.height) * 0.14),
+                             maxZoom: config.camera.focusMaxZoom)
+    }
+
+    /// A camera showing a new tab next to the tab it came from.
+    func cameraShowing(_ id: UUID, parent: UUID?) -> Camera {
+        let frames = [id, parent].compactMap { $0 }.compactMap { node($0)?.frame }
+        guard let union = frames.unionRect, viewSize.width > 0 else { return camera }
+        return fittingCamera(union, padding: max(70, min(viewSize.width, viewSize.height) * 0.1), maxZoom: 0.9)
+    }
+
+    private func expandAncestors(of id: UUID) {
+        let collapsed = document.ancestors(of: id).filter { node($0)?.isCollapsed == true }
+        guard !collapsed.isEmpty else { return }
+        perform("Expand") { doc in
+            for ancestor in collapsed { if let i = doc.nodeIndex(ancestor) { doc.nodes[i].isCollapsed = false } }
+        }
+    }
+
+    private func announce(_ text: String) {
+        guard let window = canvas?.window else { return }
+        NSAccessibility.post(element: window, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+    }
+}

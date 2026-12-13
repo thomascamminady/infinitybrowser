@@ -5,6 +5,8 @@ import WebKit
 @MainActor
 final class DownloadManager: NSObject, WKDownloadDelegate {
     static let shared = DownloadManager()
+    /// `browser.revealDownloads`.
+    var revealWhenDone = true
     private var destinations: [ObjectIdentifier: URL] = [:]
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
@@ -23,7 +25,7 @@ final class DownloadManager: NSObject, WKDownloadDelegate {
     }
 
     func downloadDidFinish(_ download: WKDownload) {
-        if let url = destinations.removeValue(forKey: ObjectIdentifier(download)) {
+        if let url = destinations.removeValue(forKey: ObjectIdentifier(download)), revealWhenDone {
             NSWorkspace.shared.activateFileViewerSelecting([url])
         }
     }
@@ -73,9 +75,11 @@ enum StartPage {
       <p>Type an address or a search into the bar above.</p>
       <ul>
         <li><kbd>⌘</kbd>-click a link to open it as a child tab</li>
-        <li><kbd>⌘T</kbd> new tab · <kbd>⌘↩</kbd> focus tab · <kbd>⇧1</kbd> fit everything</li>
+        <li>Drag the <b>⊕</b> beside a tab onto another tab to connect them</li>
+        <li><kbd>⌘T</kbd> new tab · <kbd>⇧⌘T</kbd> reopen closed tab · <kbd>⇧1</kbd> fit everything</li>
+        <li><kbd>⌥</kbd> + arrow keys walk the tree · <kbd>⌥⌘L</kbd> tidy up</li>
         <li><kbd>R</kbd> <kbd>O</kbd> <kbd>A</kbd> <kbd>P</kbd> <kbd>T</kbd> draw shapes, arrows, ink and text</li>
-        <li><kbd>⌥⌘L</kbd> tidy up the tree</li>
+        <li><kbd>⌘,</kbd> opens the config file: every setting lives there</li>
       </ul>
     </main></body></html>
     """

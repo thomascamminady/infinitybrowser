@@ -4,7 +4,8 @@ import AppKit
 /// collapse toggle and the close button. Dragging its empty area moves the tab.
 @MainActor
 final class NodeHeaderView: NSView, NSTextFieldDelegate {
-    static let height: CGFloat = 40
+    /// Set from `tabs.headerHeight`.
+    var height: CGFloat = 40
 
     weak var nodeView: NodeView?
     let backButton = NodeHeaderView.button("chevron.left", "Back")
@@ -12,9 +13,11 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
     let reloadButton = NodeHeaderView.button("arrow.clockwise", "Reload")
     let collapseButton = NSButton(title: "", target: nil, action: nil)
     let closeButton = NodeHeaderView.button("xmark", "Close Tab")
+    let focusButton = NodeHeaderView.button("arrow.up.left.and.arrow.down.right", "Focus Mode: fill the window")
     let addressField = NSTextField()
     let progressBar = NSView()
     private var isEditingAddress = false
+    var isEditing: Bool { isEditingAddress }
     private var displayedURL = ""
 
     override var isFlipped: Bool { true }
@@ -25,13 +28,14 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
         wantsLayer = true
         autoresizesSubviews = false
 
-        for button in [backButton, forwardButton, reloadButton, closeButton] {
+        for button in [backButton, forwardButton, reloadButton, focusButton, closeButton] {
             button.target = self
             addSubview(button)
         }
         backButton.action = #selector(goBack)
         forwardButton.action = #selector(goForward)
         reloadButton.action = #selector(reloadOrStop)
+        focusButton.action = #selector(toggleFocusMode)
         closeButton.action = #selector(close)
 
         collapseButton.bezelStyle = .inline
@@ -59,7 +63,7 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
         addSubview(addressField)
 
         progressBar.wantsLayer = true
-        progressBar.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+        progressBar.layer?.backgroundColor = Theme.accent.cgColor
         progressBar.isHidden = true
         addSubview(progressBar)
     }
@@ -68,9 +72,8 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
     required init?(coder: NSCoder) { fatalError() }
 
     private static func button(_ symbol: String, _ tooltip: String) -> NSButton {
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip)?
-            .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
-        let button = NSButton(image: image ?? NSImage(), target: nil, action: nil)
+        let button = NSButton(image: icon(symbol), target: nil, action: nil)
+        button.image?.accessibilityDescription = tooltip
         button.isBordered = false
         button.bezelStyle = .regularSquare
         button.contentTintColor = .secondaryLabelColor
@@ -78,40 +81,102 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
         return button
     }
 
+    private static var icons: [String: NSImage] = [:]
+
+    /// SF Symbols re-rasterize whenever their on-screen size changes, which happens to every tab
+    /// on every zoom frame. Rendering each symbol once into a bitmap keeps zooming cheap.
+    static func icon(_ symbol: String) -> NSImage {
+        if let cached = icons[symbol] { return cached }
+        guard let vector = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .medium)) else { return NSImage() }
+        let size = vector.size
+        let scale: CGFloat = 4 // sharp up to 200% zoom on Retina
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int((size.width * scale).rounded(.up)),
+                                         pixelsHigh: Int((size.height * scale).rounded(.up)), bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                         bytesPerRow: 0, bitsPerPixel: 0)
+        else { return vector }
+        rep.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        vector.draw(in: CGRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+        let image = NSImage(size: size)
+        image.addRepresentation(rep)
+        image.isTemplate = true
+        icons[symbol] = image
+        return image
+    }
+
+    /// Hides the controls while the tab is too small on screen to use them.
+    var isCompact = false {
+        didSet {
+            guard isCompact != oldValue else { return }
+            for view in [backButton, forwardButton, reloadButton, focusButton, closeButton, addressField] as [NSView] {
+                view.isHidden = isCompact
+            }
+            if isCompact { collapseButton.isHidden = true } else { lastChildState = nil }
+        }
+    }
+
+    /// In focus mode the header is the window's toolbar: it drags the window, and its button leaves focus mode.
+    var isFocusMode = false {
+        didSet {
+            guard isFocusMode != oldValue else { return }
+            let symbol = isFocusMode ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+            focusButton.image = Self.icon(symbol)
+            focusButton.toolTip = isFocusMode ? "Show the Canvas" : "Focus Mode: fill the window"
+            focusButton.setAccessibilityLabel(focusButton.toolTip)
+            needsDisplay = true
+        }
+    }
+
+    /// The tab's color, shown as a strip along the top edge.
+    var tint: NSColor? { didSet { if tint != oldValue { needsDisplay = true } } }
+
     override func draw(_ dirtyRect: NSRect) {
         NSColor.windowBackgroundColor.setFill()
         bounds.fill()
+        if let tint {
+            tint.withAlphaComponent(0.12).setFill()
+            bounds.fill()
+            if !isFocusMode {
+                tint.setFill()
+                NSRect(x: 0, y: 0, width: bounds.width, height: 4).fill()
+            }
+        }
         NSColor.separatorColor.setFill()
         NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
     }
 
     func layoutContent() {
-        let h = Self.height
-        let size: CGFloat = 28
+        let h = height
+        let size: CGFloat = min(28, h - 6)
         let y = (h - size) / 2
         backButton.frame = NSRect(x: 8, y: y, width: size, height: size)
         forwardButton.frame = NSRect(x: 36, y: y, width: size, height: size)
         reloadButton.frame = NSRect(x: 64, y: y, width: size, height: size)
         closeButton.frame = NSRect(x: bounds.width - 8 - size, y: y, width: size, height: size)
-        var right = closeButton.frame.minX - 6
+        focusButton.frame = NSRect(x: closeButton.frame.minX - 2 - size, y: y, width: size, height: size)
+        var right = focusButton.frame.minX - 6
         if !collapseButton.isHidden {
             let width = max(44, collapseButton.intrinsicContentSize.width + 8)
             collapseButton.frame = NSRect(x: right - width, y: y + 2, width: width, height: size - 4)
             right = collapseButton.frame.minX - 6
         }
-        addressField.frame = NSRect(x: 100, y: 8, width: max(40, right - 100), height: h - 16)
+        let fieldHeight = min(h - 12, 26)
+        addressField.frame = NSRect(x: 100, y: (h - fieldHeight) / 2, width: max(40, right - 100), height: fieldHeight)
     }
 
     func update(url: String, canGoBack: Bool, canGoForward: Bool, isLoading: Bool, progress: Double) {
         backButton.isEnabled = canGoBack
         forwardButton.isEnabled = canGoForward
-        reloadButton.image = NSImage(systemSymbolName: isLoading ? "xmark" : "arrow.clockwise", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
+        reloadButton.image = Self.icon(isLoading ? "xmark" : "arrow.clockwise")
         reloadButton.toolTip = isLoading ? "Stop" : "Reload"
         displayedURL = url
         if !isEditingAddress { addressField.stringValue = url }
         progressBar.isHidden = !isLoading
-        progressBar.frame = NSRect(x: 0, y: Self.height - 2, width: bounds.width * max(0.05, progress), height: 2)
+        progressBar.frame = NSRect(x: 0, y: height - 2, width: bounds.width * max(0.05, progress), height: 2)
     }
 
     private var lastChildState: (Int, Bool)?
@@ -119,7 +184,7 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
     func update(childCount: Int, collapsed: Bool) {
         if let last = lastChildState, last == (childCount, collapsed) { return }
         lastChildState = (childCount, collapsed)
-        collapseButton.isHidden = childCount == 0
+        collapseButton.isHidden = childCount == 0 || isCompact
         collapseButton.title = collapsed ? "▸ \(childCount)" : "▾ \(childCount)"
         collapseButton.setAccessibilityLabel(collapsed ? "Expand \(childCount) child tabs" : "Collapse \(childCount) child tabs")
         layoutContent()
@@ -139,6 +204,10 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
         if webView.isLoading { webView.stopLoading() } else { webView.reload() }
     }
     @objc private func close() { nodeView?.requestClose() }
+    @objc private func toggleFocusMode() {
+        guard let nodeView, let store = nodeView.canvas?.store else { return }
+        if isFocusMode { store.exitFocusMode() } else { store.enterFocusMode(nodeView.nodeID) }
+    }
     @objc private func toggleCollapse() { nodeView?.requestToggleCollapse() }
 
     func controlTextDidBeginEditing(_ obj: Notification) { isEditingAddress = true }
@@ -170,15 +239,25 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
 
     override func mouseDown(with event: NSEvent) {
         guard let nodeView, let canvas = nodeView.canvas else { return }
+        let store = canvas.store
         if event.clickCount == 2 {
-            canvas.store.focusNode(nodeView.nodeID)
+            // Like double-clicking a window's title bar: fill the window, or go back.
+            if store.config.focusMode.doubleClickHeader || isFocusMode {
+                if isFocusMode { store.exitFocusMode() } else { store.enterFocusMode(nodeView.nodeID) }
+            } else {
+                store.focusNode(nodeView.nodeID)
+            }
+            return
+        }
+        if isFocusMode {
+            window?.performDrag(with: event)
             return
         }
         canvas.beginNodeDrag(nodeView.nodeID, event: event)
     }
 
-    override func mouseDragged(with event: NSEvent) { nodeView?.canvas?.mouseDragged(with: event) }
-    override func mouseUp(with event: NSEvent) { nodeView?.canvas?.mouseUp(with: event) }
+    override func mouseDragged(with event: NSEvent) { if !isFocusMode { nodeView?.canvas?.mouseDragged(with: event) } }
+    override func mouseUp(with event: NSEvent) { if !isFocusMode { nodeView?.canvas?.mouseUp(with: event) } }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let nodeView, let canvas = nodeView.canvas else { return nil }

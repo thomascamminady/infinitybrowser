@@ -6,47 +6,58 @@ import WebKit
 ///
 /// The view's bounds are always the tab's size in world units; its frame is the on-screen rect.
 /// AppKit scales the content between the two, so the page lays out identically at every zoom level.
+/// Zoomed far out, the page is swapped for a still image, which is much cheaper to draw.
 @MainActor
 final class NodeView: NSView {
     let nodeID: UUID
     weak var canvas: CanvasView?
     let header = NodeHeaderView()
-    let webView: WKWebView
+    private(set) var webView: WKWebView
     private(set) var hasStartedLoading = false
+    /// Unloaded to save memory: shows its last snapshot and reloads (with its history) when needed.
+    private(set) var isHibernating = false
+    /// When the tab was last on screen, for choosing which tabs to hibernate.
+    var lastSeen = CACurrentMediaTime()
+    /// History captured when hibernating, used on wake even before it reaches the disk.
+    private var hibernatedState: Any?
+    private var hibernating = false
     private(set) var favicon: NSImage?
     var zIndex = 0
     private var observations: [NSKeyValueObservation] = []
     private var contentSize: CGSize = .zero
+    private var snapshotView: NSImageView?
+    private var wantsSnapshot = false
+    private var snapshotRequest = 0
+    private(set) var isShowingSnapshot = false
 
-    static let sharedConfiguration: WKWebViewConfiguration = {
+    /// The configuration new tabs share (cookies, logins and cache come from the default data store).
+    static func makeConfiguration(_ config: AppConfig) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         configuration.preferences.isElementFullscreenEnabled = true
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
-        configuration.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = config.browser.javaScriptEnabled
+        configuration.applicationNameForUserAgent = config.browser.userAgentSuffix
         configuration.allowsAirPlayForMediaPlayback = true
         return configuration
-    }()
+    }
 
     override var isFlipped: Bool { true }
 
-    init(node: BrowserNode, canvas: CanvasView, configuration: WKWebViewConfiguration? = nil) {
+    private var config: AppConfig { canvas?.config ?? .default }
+
+    init(node: BrowserNode, canvas: CanvasView, configuration: WKWebViewConfiguration, isPopup: Bool = false) {
         nodeID = node.id
         self.canvas = canvas
-        webView = WKWebView(frame: .zero, configuration: configuration ?? Self.sharedConfiguration)
+        webView = WKWebView(frame: .zero, configuration: configuration)
         super.init(frame: .zero)
         wantsLayer = true
         autoresizesSubviews = false
-        layer?.cornerRadius = 12
         layer?.masksToBounds = true
         layer?.borderWidth = 1
         layer?.borderColor = NSColor.separatorColor.cgColor
 
-        webView.allowsMagnification = false
-        webView.allowsBackForwardNavigationGestures = true
-        webView.navigationDelegate = self
-        webView.uiDelegate = self
-        webView.isInspectable = true
+        configure(webView, pageZoom: node.pageZoom)
         header.nodeView = self
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -54,27 +65,122 @@ final class NodeView: NSView {
         setAccessibilityRoleDescription("tab")
         addSubview(webView)
         addSubview(header)
-        observeWebView()
+        applyConfig(canvas.config)
         // A web view created for a popup is loaded by WebKit itself.
-        if configuration != nil { hasStartedLoading = true }
+        if isPopup { hasStartedLoading = true }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    private func configure(_ webView: WKWebView, pageZoom: CGFloat) {
+        webView.allowsMagnification = false
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.isInspectable = true
+        webView.pageZoom = pageZoom
+        webView.allowsBackForwardNavigationGestures = config.browser.allowsBackForwardSwipe
+        self.webView = webView
+        observeWebView()
+    }
+
+    // MARK: Hibernation
+
+    /// Unloads the page to free its memory and web process. The last snapshot stays visible, and
+    /// the page comes back with its back/forward history the next time it is needed.
+    /// Tabs playing media, using the camera or microphone, or being edited are left alone.
+    func hibernate() {
+        guard hasStartedLoading, !isHibernating, !hibernating, webView.url != nil,
+              webView.cameraCaptureState == .none, webView.microphoneCaptureState == .none,
+              window?.firstResponder !== webView, !header.isEditing
+        else { return }
+        hibernating = true
+        webView.requestMediaPlaybackState { [weak self] state in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                guard state != .playing else { self.hibernating = false; return }
+                let configuration = WKSnapshotConfiguration()
+                configuration.snapshotWidth = NSNumber(value: Double(min(640, max(self.webView.bounds.width, 1) * 0.5)))
+                configuration.afterScreenUpdates = false
+                self.webView.takeSnapshot(with: configuration) { [weak self] image, _ in
+                    MainActor.assumeIsolated { self?.finishHibernating(snapshot: image) }
+                }
+            }
+        }
+    }
+
+    private func finishHibernating(snapshot: NSImage?) {
+        hibernating = false
+        guard hasStartedLoading, !isHibernating else { return }
+        let state = webView.interactionState
+        if let data = state as? Data { canvas?.store.writeTabState(data, for: nodeID) }
+        if let snapshot { showSnapshot(snapshot) }
+        let pageZoom = webView.pageZoom
+        let frame = webView.frame
+        teardown()
+        let fresh = WKWebView(frame: frame, configuration: canvas?.webConfiguration ?? Self.makeConfiguration(config))
+        fresh.isHidden = snapshot != nil
+        addSubview(fresh, positioned: .below, relativeTo: snapshotView ?? header)
+        configure(fresh, pageZoom: pageZoom)
+        hibernatedState = state
+        hasStartedLoading = false
+        isHibernating = true
+        canvas?.overlay.needsDisplay = true
+    }
+
+    /// Filling the window in focus mode: square corners, no border, and a header that acts like a toolbar.
+    var isFocusModeView = false {
+        didSet {
+            guard isFocusModeView != oldValue else { return }
+            layer?.cornerRadius = isFocusModeView ? 0 : config.tabs.cornerRadius
+            layer?.borderWidth = isFocusModeView ? 0 : 1
+            header.isFocusMode = isFocusModeView
+        }
+    }
+
+    func applyConfig(_ config: AppConfig) {
+        layer?.cornerRadius = isFocusModeView ? 0 : config.tabs.cornerRadius
+        webView.allowsBackForwardNavigationGestures = config.browser.allowsBackForwardSwipe
+        if header.height != config.tabs.headerHeight {
+            header.height = config.tabs.headerHeight
+            contentSize = .zero
+        }
+    }
+
+    private var identity: (label: String?, color: String?, title: String)?
+
+    /// The tab's label and color: a colored strip on the header, and both in its VoiceOver name.
+    func updateIdentity(label: String?, color: String?, title: String) {
+        if let identity, identity == (label, color, title) { return }
+        identity = (label, color, title)
+        header.tint = color.flatMap(NSColor.init(hex:))
+        var name = title
+        if let label, !label.isEmpty { name = "\(label): \(title)" }
+        if let color { name += ", \(Theme.colorName(color))" }
+        setAccessibilityLabel(name)
+    }
+
+    func applyPageZoom(_ zoom: CGFloat) {
+        webView.pageZoom = zoom
+    }
+
     /// Places the tab: `screenFrame` on screen, `worldSize` as its internal coordinate space.
     func place(screenFrame: CGRect, worldSize: CGSize) {
         if frame != screenFrame { frame = screenFrame }
+        // Below ~16 pt on screen the header's buttons can't be hit anyway; hiding them also
+        // spares re-rendering them on every zoom step.
+        header.isCompact = header.height * screenFrame.width / max(worldSize.width, 1) < 16
         if bounds.size != worldSize || bounds.origin != .zero {
             setBoundsOrigin(.zero)
             setBoundsSize(worldSize)
         }
         if contentSize != worldSize {
             contentSize = worldSize
-            header.frame = CGRect(x: 0, y: 0, width: worldSize.width, height: NodeHeaderView.height)
+            let h = header.height
+            header.frame = CGRect(x: 0, y: 0, width: worldSize.width, height: h)
             header.layoutContent()
-            webView.frame = CGRect(x: 0, y: NodeHeaderView.height, width: worldSize.width,
-                                   height: max(0, worldSize.height - NodeHeaderView.height))
+            webView.frame = CGRect(x: 0, y: h, width: worldSize.width, height: max(0, worldSize.height - h))
+            snapshotView?.frame = webView.frame
         }
     }
 
@@ -83,12 +189,71 @@ final class NodeView: NSView {
         layer?.borderColor = NSColor.separatorColor.cgColor
     }
 
+    // MARK: Snapshots
+
+    /// Shows a still image of the page instead of the live view (or goes back to live).
+    func setSnapshotMode(_ on: Bool) {
+        guard on != wantsSnapshot else { return }
+        wantsSnapshot = on
+        snapshotRequest += 1
+        if on {
+            guard hasStartedLoading, webView.url != nil else { return }
+            let request = snapshotRequest
+            let configuration = WKSnapshotConfiguration()
+            // Shown at under `snapshotBelowZoom` of full size, so a small image is plenty.
+            configuration.snapshotWidth = NSNumber(value: Double(max(160, min(480, webView.bounds.width * max(config.tabs.snapshotBelowZoom, 0.1) * 1.2))))
+            configuration.afterScreenUpdates = false
+            webView.takeSnapshot(with: configuration) { [weak self] image, _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.wantsSnapshot, request == self.snapshotRequest, let image else { return }
+                    self.showSnapshot(image)
+                }
+            }
+        } else {
+            // A hibernating tab has nothing live to show; its snapshot stays until it wakes.
+            guard !isHibernating else { return }
+            snapshotView?.removeFromSuperview()
+            snapshotView = nil
+            webView.isHidden = false
+            isShowingSnapshot = false
+        }
+    }
+
+    private func showSnapshot(_ image: NSImage) {
+        let view = snapshotView ?? {
+            let view = NSImageView()
+            view.imageScaling = .scaleAxesIndependently
+            view.wantsLayer = true
+            view.layer?.backgroundColor = NSColor.textBackgroundColor.cgColor
+            view.setAccessibilityElement(false)
+            addSubview(view, positioned: .below, relativeTo: header)
+            snapshotView = view
+            return view
+        }()
+        view.image = image
+        view.frame = webView.frame
+        webView.isHidden = true
+        isShowingSnapshot = true
+    }
+
     // MARK: Loading
 
-    /// Loads the stored URL the first time the tab scrolls into view (lazy restore).
+    /// Loads the tab the first time it comes into view (lazy restore), with its back/forward
+    /// history if it was saved.
     func loadIfNeeded(url: String) {
         guard !hasStartedLoading else { return }
         hasStartedLoading = true
+        if isHibernating {
+            isHibernating = false
+            if let state = hibernatedState ?? canvas?.store.tabStates.read(nodeID) {
+                hibernatedState = nil
+                webView.interactionState = state
+                if webView.url != nil || webView.isLoading { return }
+            }
+        } else if config.persistence.restoreTabHistory, let store = canvas?.store, let state = store.tabStates.read(nodeID) {
+            webView.interactionState = state
+            if webView.url != nil || webView.isLoading { return }
+        }
         if let target = URL(string: url), !url.isEmpty {
             webView.load(URLRequest(url: target))
         } else {
@@ -98,12 +263,18 @@ final class NodeView: NSView {
 
     func load(input: String) {
         hasStartedLoading = true
-        guard let url = URLInput.url(from: input) else { return }
+        guard let url = URLInput.url(from: input, searchTemplate: config.browser.searchEngine) else { return }
         webView.load(URLRequest(url: url))
     }
 
     func showStartPage() {
         webView.loadHTMLString(StartPage.html, baseURL: nil)
+    }
+
+    /// WebKit's back/forward list and scroll position, for restoring after a relaunch.
+    func interactionStateData() -> Data? {
+        guard hasStartedLoading, webView.url != nil else { return nil }
+        return webView.interactionState as? Data
     }
 
     func teardown() {
@@ -139,7 +310,6 @@ final class NodeView: NSView {
         header.update(url: url, canGoBack: webView.canGoBack, canGoForward: webView.canGoForward,
                       isLoading: webView.isLoading, progress: webView.estimatedProgress)
         let title = webView.title ?? ""
-        setAccessibilityLabel(title.isEmpty ? (url.isEmpty ? "New Tab" : url) : title)
         canvas?.store.updateNodeMetadata(nodeID, url: webView.url == nil ? nil : url,
                                          title: url.isEmpty && title.isEmpty ? "New Tab" : title)
     }
@@ -158,7 +328,7 @@ final class NodeView: NSView {
                 guard let self, let href = result as? String, let url = URL(string: href) else { return }
                 FaviconCache.shared.image(for: url) { [weak self] image in
                     self?.favicon = image
-                    self?.canvas?.setNeedsRedraw()
+                    self?.canvas?.overlay.needsDisplay = true
                 }
             }
         }
@@ -168,15 +338,20 @@ final class NodeView: NSView {
 // MARK: - Navigation
 
 extension NodeView: WKNavigationDelegate {
-    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
-        if navigationAction.shouldPerformDownload { return .download }
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 preferences: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
+        preferences.allowsContentJavaScript = config.browser.javaScriptEnabled
+        if navigationAction.shouldPerformDownload { return (.download, preferences) }
         let flags = navigationAction.modifierFlags
         let wantsNewTab = flags.contains(.command) || navigationAction.buttonNumber == 2
         if navigationAction.navigationType == .linkActivated, wantsNewTab, let url = navigationAction.request.url {
-            canvas?.store.openChild(of: nodeID, url: url.absoluteString, reveal: flags.contains(.shift))
-            return .cancel
+            // Shift flips between opening in the background and going to the new tab.
+            var focus = config.spawn.commandClick
+            if flags.contains(.shift) { focus = focus == .background ? .reveal : .background }
+            canvas?.store.openChild(of: nodeID, url: url.absoluteString, focus: focus)
+            return (.cancel, preferences)
         }
-        return .allow
+        return (.allow, preferences)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
@@ -193,6 +368,16 @@ extension NodeView: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         fetchFavicon()
+        // A woken tab keeps showing its old snapshot until the page is back.
+        if !wantsSnapshot, snapshotView != nil {
+            snapshotView?.removeFromSuperview()
+            snapshotView = nil
+            webView.isHidden = false
+            isShowingSnapshot = false
+        }
+        if config.persistence.restoreTabHistory, let data = interactionStateData() {
+            canvas?.store.writeTabState(data, for: nodeID)
+        }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

@@ -20,38 +20,79 @@ final class CanvasView: NSView {
     var erasing: Set<UUID> = []
     var isSpaceHeld = false
     var lastMouseLocation: CGPoint = .zero
+    /// The tab under the pointer (or just beside it), which shows the connection handle.
+    var hoveredNodeID: UUID? {
+        didSet { if hoveredNodeID != oldValue { overlay.needsDisplay = true } }
+    }
 
     // Inline text editing (see InlineTextEditor).
     var textEditor: InlineTextEditor?
     var editingAnnotationID: UUID?
     var textEditBaseline: CanvasDocument?
 
+    // Focus mode (see CanvasView+Focus).
+    var focusTransition: FocusTransition?
+    /// Covers the canvas behind a tab while it grows into, or shrinks out of, focus mode.
+    let focusBackdrop = NSView()
+    /// Pinch accumulated in the current gesture, for entering and leaving focus mode.
+    var focusPinch: (id: UUID?, amount: CGFloat, fired: Bool) = (nil, 0, false)
+
+    /// Frames shown on screen while tabs animate. The document already holds the final frames.
+    private(set) var displayOverrides: [UUID: CGRect] = [:]
+    private let shadowSprite = ShadowSprite()
+    private var loadDrainScheduled = false
+    private var hibernationTimer: Timer?
+    private var visualAnimations: [UUID: VisualAnimation] = [:]
+    /// The configuration WebKit handed us for a popup, used for the next tab view created.
+    private var pendingPopupConfiguration: WKWebViewConfiguration?
+    private(set) var webConfiguration: WKWebViewConfiguration
+
     private var nextZIndex = 1
     private var monitors: [Any] = []
+    private var observers: [NSObjectProtocol] = []
     private var displayLink: CADisplayLink?
     private var cameraAnimation: (from: Camera, to: Camera, start: CFTimeInterval, duration: CFTimeInterval)?
-    private var frameAnimation: (from: [UUID: CGRect], to: [UUID: CGRect], start: CFTimeInterval,
-                                 duration: CFTimeInterval, completion: () -> Void)?
+    private var statsLink: CADisplayLink?
+    private(set) var frameTimes = FrameTimer()
+    var benchmark: BenchmarkRunner? {
+        didSet { updateStatsLink() }
+    }
+
+    struct VisualAnimation {
+        var from: CGRect
+        var to: CGRect
+        var start: CFTimeInterval
+        var duration: CFTimeInterval
+        /// Spawning tabs grow without re-laying out the page: their world size stays final.
+        var isSpawn: Bool
+    }
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override var isOpaque: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 
+    var config: AppConfig { store.config }
+
     init(store: CanvasStore) {
         self.store = store
+        webConfiguration = NodeView.makeConfiguration(store.config)
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         addSubview(nodeLayer)
         addSubview(overlay)
         overlay.canvas = self
+        focusBackdrop.wantsLayer = true
+        focusBackdrop.isHidden = true
+        focusBackdrop.setAccessibilityElement(false)
         registerForDraggedTypes([.URL, .string, .fileURL])
         setAccessibilityElement(true)
         setAccessibilityRole(.layoutArea)
         setAccessibilityLabel("Canvas")
         setAccessibilityHelp("Tabs and drawings on an infinite canvas. Press question mark for keyboard shortcuts.")
         store.canvas = self
+        DownloadManager.shared.revealWhenDone = store.config.browser.revealDownloads
         syncNodes()
     }
 
@@ -64,18 +105,28 @@ final class CanvasView: NSView {
             installEventMonitors()
             window?.makeFirstResponder(self)
             window?.acceptsMouseMovedEvents = true
+            updateStatsLink()
+            startHibernationTimer()
         } else {
+            hibernationTimer?.invalidate()
+            hibernationTimer = nil
             monitors.forEach(NSEvent.removeMonitor)
             monitors.removeAll()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers.removeAll()
         }
     }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if trackingAreas.isEmpty {
-            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect],
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
                                            owner: self, userInfo: nil))
         }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if case .idle = interaction { hoveredNodeID = nil }
     }
 
     override func layout() {
@@ -83,6 +134,7 @@ final class CanvasView: NSView {
         nodeLayer.frame = bounds
         overlay.frame = bounds
         if store.viewSize != bounds.size { store.viewSize = bounds.size }
+        updateFocusBarMetrics()
         layoutNodeViews()
     }
 
@@ -96,7 +148,7 @@ final class CanvasView: NSView {
 
     func selectionDidChange() {
         for id in store.selectedNodeIDs { bringToFront(id) }
-        overlay.needsDisplay = true
+        setNeedsRedraw()
     }
 
     func toolDidChange() {
@@ -108,6 +160,46 @@ final class CanvasView: NSView {
     func setNeedsRedraw() {
         needsDisplay = true
         overlay.needsDisplay = true
+        if let minimap = store.minimap, minimap.isShown { minimap.needsDisplay = true }
+    }
+
+    /// Hibernates the least recently seen off-screen tabs while more than `tabs.maxLiveTabs` are loaded.
+    func enforceLiveTabBudget() {
+        let tabs = config.tabs
+        guard tabs.maxLiveTabs > 0 else { return }
+        let live = nodeViews.values.filter { $0.hasStartedLoading && !$0.isHibernating }
+        guard live.count > tabs.maxLiveTabs else { return }
+        let kept = store.selection.union([store.activeNodeID].compactMap(\.self))
+        let chosen = HibernationPolicy.tabsToHibernate(
+            live.map { .init(id: $0.nodeID, lastSeen: $0.lastSeen, onScreen: !$0.isHidden && $0.frame.intersects(bounds),
+                             pinned: kept.contains($0.nodeID)) },
+            maxLive: tabs.maxLiveTabs, minimumAge: tabs.hibernateAfterSeconds, now: CACurrentMediaTime())
+        for id in chosen { nodeViews[id]?.hibernate() }
+    }
+
+    func startHibernationTimer() {
+        guard hibernationTimer == nil else { return }
+        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.enforceLiveTabBudget() }
+        }
+        timer.tolerance = 2
+        RunLoop.main.add(timer, forMode: .common)
+        hibernationTimer = timer
+    }
+
+    /// Whether some tabs are drawn away from their document frames (spawn, tidy-up animations).
+    var hasDisplayOverrides: Bool { !displayOverrides.isEmpty }
+
+    /// Re-applies the config to every tab and redraws.
+    func applyConfig() {
+        webConfiguration = NodeView.makeConfiguration(config)
+        for view in nodeViews.values { view.applyConfig(config) }
+        DownloadManager.shared.revealWhenDone = config.browser.revealDownloads
+        overlay.invalidateLabelCache()
+        window?.invalidateCursorRects(for: self)
+        updateStatsLink()
+        layoutNodeViews()
+        setNeedsRedraw()
     }
 
     // MARK: Node views
@@ -119,10 +211,15 @@ final class CanvasView: NSView {
             view.teardown()
             view.removeFromSuperview()
             nodeViews[id] = nil
+            visualAnimations[id] = nil
+            displayOverrides[id] = nil
         }
         for node in store.document.nodes where nodeViews[node.id] == nil {
-            addNodeView(NodeView(node: node, canvas: self))
+            let popup = pendingPopupConfiguration
+            pendingPopupConfiguration = nil
+            addNodeView(NodeView(node: node, canvas: self, configuration: popup ?? webConfiguration, isPopup: popup != nil))
         }
+        if let hovered = hoveredNodeID, !ids.contains(hovered) { hoveredNodeID = nil }
         layoutNodeViews()
         setNeedsRedraw()
     }
@@ -134,21 +231,71 @@ final class CanvasView: NSView {
         nodeLayer.addSubview(view)
     }
 
+    /// The frame a tab is drawn at right now (its animated frame while it moves).
+    func displayFrame(_ node: BrowserNode) -> CGRect { displayOverrides[node.id] ?? node.frame }
+
+    /// Below this zoom pages are shown as still images: cheap to draw and nothing to read anyway.
+    var showsSnapshots: Bool {
+        let threshold = config.tabs.snapshotBelowZoom
+        return threshold > 0 && store.camera.zoom < threshold && store.environment.allowSnapshots
+    }
+
+    /// Positions every tab view. Views well off screen are hidden, which keeps compositing cheap
+    /// and lets WebKit throttle them.
     func layoutNodeViews() {
-        let visible = store.document.visibleNodeIDs
+        if let id = store.focusModeTabID, focusTransition == nil { return layoutFocusedTab(id) }
+        let start = CACurrentMediaTime()
+        let structure = store.structure
         let camera = store.camera
-        let viewport = bounds.insetBy(dx: -200, dy: -200)
-        let childCounts = store.document.childCounts
+        let tabs = config.tabs
+        let margin = max(tabs.lazyLoadMargin, 0)
+        let keepAlive = bounds.insetBy(dx: -max(margin, 160), dy: -max(margin, 160))
+        let loadArea = bounds.insetBy(dx: -margin, dy: -margin)
+        let snapshots = showsSnapshots
+        let mayLoad = camera.zoom >= tabs.lazyLoadMinZoom
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let now = CACurrentMediaTime()
+        var live = 0, stills = 0
+        var waiting: [(distance: CGFloat, view: NodeView, url: String)] = []
         for node in store.document.nodes {
             guard let view = nodeViews[node.id] else { continue }
-            let isVisible = visible.contains(node.id)
-            if view.isHidden == isVisible { view.isHidden = !isVisible }
-            guard isVisible else { continue }
-            let screen = camera.toScreen(node.frame)
-            view.place(screenFrame: screen, worldSize: node.frame.size)
-            view.header.update(childCount: childCounts[node.id] ?? 0, collapsed: node.isCollapsed)
-            if screen.intersects(viewport) { view.loadIfNeeded(url: node.url) }
+            let frame = displayFrame(node)
+            let screen = camera.toScreen(frame)
+            let visible = structure.visibleIDs.contains(node.id)
+            let shown = visible && screen.intersects(keepAlive) && screen.width >= 3
+            if view.isHidden == shown { view.isHidden = !shown }
+            if !view.hasStartedLoading, visible, !tabs.lazyLoad || (shown && mayLoad && screen.intersects(loadArea)) {
+                waiting.append((screen.center.distance(to: center), view, node.url))
+            }
+            if let transition = focusTransition, transition.id == node.id {
+                placeDuringFocusTransition(view, transition, now: now)
+                continue
+            }
+            guard shown else { continue }
+            if screen.intersects(bounds) { view.lastSeen = now }
+            let spawning = visualAnimations[node.id]?.isSpawn == true
+            view.place(screenFrame: screen, worldSize: spawning ? node.frame.size : frame.size)
+            view.header.update(childCount: structure.childCounts[node.id] ?? 0, collapsed: node.isCollapsed)
+            view.updateIdentity(label: node.label, color: node.color, title: node.displayTitle)
+            view.setSnapshotMode(snapshots)
+            if view.isShowingSnapshot { stills += 1 } else if view.hasStartedLoading { live += 1 }
         }
+        // Starting a page load costs milliseconds of main-thread time, so only a few start per
+        // frame, nearest the center first; the rest follow on the next frames.
+        if !waiting.isEmpty {
+            waiting.sort { $0.distance < $1.distance }
+            for entry in waiting.prefix(tabs.loadsPerFrame) { entry.view.loadIfNeeded(url: entry.url) }
+            if waiting.count > tabs.loadsPerFrame, !loadDrainScheduled {
+                loadDrainScheduled = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { [weak self] in
+                    self?.loadDrainScheduled = false
+                    self?.layoutNodeViews()
+                }
+            }
+        }
+        frameTimes.layout.add((CACurrentMediaTime() - start) * 1000)
+        frameTimes.liveTabs = live
+        frameTimes.snapshotTabs = stills
     }
 
     func bringToFront(_ id: UUID) {
@@ -164,19 +311,10 @@ final class CanvasView: NSView {
 
     /// Called by WebKit for target=_blank links and window.open(): the popup becomes a child tab.
     func spawnChildWebView(parent: UUID, configuration: WKWebViewConfiguration, url: URL?) -> WKWebView? {
-        guard let parentNode = store.node(parent) else { return nil }
-        let frame = store.document.frameForNewChild(of: parent, size: parentNode.frame.size)
-        let node = BrowserNode(parentID: parent, frame: frame, url: url?.absoluteString ?? "")
-        let view = NodeView(node: node, canvas: self, configuration: configuration)
-        addNodeView(view)
-        store.perform("Open Link") { doc in
-            if let i = doc.nodeIndex(parent) { doc.nodes[i].isCollapsed = false }
-            doc.nodes.append(node)
-        }
-        store.selection = [node.id]
-        store.activeNodeID = node.id
-        store.revealNode(node.id)
-        return view.webView
+        pendingPopupConfiguration = configuration
+        let id = store.openChild(of: parent, url: url?.absoluteString ?? "", focus: config.spawn.newWindowLinks)
+        pendingPopupConfiguration = nil
+        return id.flatMap { nodeViews[$0]?.webView }
     }
 
     func focusAddressField(of id: UUID) {
@@ -194,14 +332,27 @@ final class CanvasView: NSView {
         return nil
     }
 
+    /// Saves WebKit's back/forward list and scroll position for the given tabs (all when nil).
+    func saveTabStates(for ids: Set<UUID>?, synchronously: Bool = false) {
+        guard config.persistence.restoreTabHistory else { return }
+        for (id, view) in nodeViews where ids?.contains(id) ?? true {
+            if let data = view.interactionStateData() { store.writeTabState(data, for: id, synchronously: synchronously) }
+        }
+    }
+
     // MARK: Drawing (background layer)
 
     override func draw(_ dirtyRect: NSRect) {
+        let start = CACurrentMediaTime()
+        defer { frameTimes.draw.add((CACurrentMediaTime() - start) * 1000) }
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         Theme.canvasBackground.setFill()
         dirtyRect.fill()
+        // In focus mode a page covers everything; nothing else needs drawing.
+        if store.focusModeTabID != nil, focusTransition == nil { return }
         let camera = store.camera
         if store.showGrid { drawGrid(ctx, camera: camera, in: dirtyRect) }
+        drawGroups(ctx, camera: camera, in: dirtyRect)
 
         // Back-layer annotations sit underneath the tabs.
         ctx.saveGState()
@@ -214,102 +365,191 @@ final class CanvasView: NSView {
         }
         ctx.restoreGState()
 
-        drawEdges(ctx, camera: camera)
-        drawShadows(ctx, camera: camera, in: dirtyRect)
+        drawEdges(ctx, camera: camera, in: dirtyRect)
+        if config.tabs.shadow { drawShadows(ctx, camera: camera, in: dirtyRect) }
     }
 
     private func drawGrid(_ ctx: CGContext, camera: Camera, in rect: CGRect) {
-        var spacing = CanvasStore.gridSize
-        while spacing * camera.zoom < 14 { spacing *= 4 }
-        let screenSpacing = spacing * camera.zoom
+        let grid = config.grid
+        guard grid.style != .none, grid.size > 0 else { return }
+        var spacing = grid.size
+        while spacing * camera.zoom < max(grid.minScreenSpacing, 4) { spacing *= 4 }
         let world = camera.toWorld(rect)
         let startX = floor(world.minX / spacing) * spacing
         let startY = floor(world.minY / spacing) * spacing
-        let dot = max(1, min(2, 1.6 * camera.zoom * 1.5))
-        var dots: [CGRect] = []
-        var y = startY
-        while y <= world.maxY {
+        ctx.setFillColor(Theme.gridDot.cgColor)
+        ctx.setStrokeColor(Theme.gridDot.cgColor)
+        switch grid.style {
+        case .dots:
+            let dot = max(1, min(grid.dotSize * 1.25, grid.dotSize * camera.zoom * 1.5))
+            var dots: [CGRect] = []
+            var y = startY
+            while y <= world.maxY, dots.count < 40000 {
+                var x = startX
+                while x <= world.maxX {
+                    let p = camera.toScreen(CGPoint(x: x, y: y))
+                    dots.append(CGRect(x: p.x - dot / 2, y: p.y - dot / 2, width: dot, height: dot))
+                    x += spacing
+                }
+                y += spacing
+            }
+            ctx.fill(dots)
+        case .lines:
+            ctx.setLineWidth(max(0.5, min(1, grid.dotSize * 0.6)))
             var x = startX
             while x <= world.maxX {
-                let p = camera.toScreen(CGPoint(x: x, y: y))
-                dots.append(CGRect(x: p.x - dot / 2, y: p.y - dot / 2, width: dot, height: dot))
+                let sx = camera.toScreen(CGPoint(x: x, y: 0)).x.rounded() + 0.25
+                ctx.move(to: CGPoint(x: sx, y: rect.minY))
+                ctx.addLine(to: CGPoint(x: sx, y: rect.maxY))
                 x += spacing
             }
-            y += spacing
-            if dots.count > 40_000 { break }
+            var y = startY
+            while y <= world.maxY {
+                let sy = camera.toScreen(CGPoint(x: 0, y: y)).y.rounded() + 0.25
+                ctx.move(to: CGPoint(x: rect.minX, y: sy))
+                ctx.addLine(to: CGPoint(x: rect.maxX, y: sy))
+                y += spacing
+            }
+            ctx.strokePath()
+        case .none:
+            break
         }
-        _ = screenSpacing
-        ctx.setFillColor(Theme.gridDot.cgColor)
-        ctx.fill(dots)
     }
 
-    private func drawEdges(_ ctx: CGContext, camera: Camera) {
+    /// The edges to emphasize: from each selected tab up to its root, and down to its children.
+    /// Keyed by child id.
+    private func highlightedEdges() -> Set<UUID> {
+        guard config.edges.highlightSelection else { return [] }
+        let selected = store.selectedNodeIDs
+        guard !selected.isEmpty, selected.count <= 50 else { return [] }
+        let index = store.document.index
+        var result = Set<UUID>()
+        for id in selected {
+            result.insert(id)
+            result.formUnion(index.ancestors(of: id))
+            result.formUnion(index.childIDs[id] ?? [])
+        }
+        return result
+    }
+
+    private func drawEdges(_ ctx: CGContext, camera: Camera, in rect: CGRect) {
+        let edges = config.edges
+        let structure = store.structure
         let doc = store.document
-        let visible = doc.visibleNodeIDs
-        let frames = Dictionary(doc.nodes.map { ($0.id, camera.toScreen($0.frame)) }, uniquingKeysWith: { first, _ in first })
-        ctx.setStrokeColor(Theme.edge.cgColor)
-        ctx.setFillColor(Theme.edge.cgColor)
-        ctx.setLineWidth(clamp(2.5 * camera.zoom, 1.2, 2.5))
-        ctx.setLineCap(.round)
+        var frames: [UUID: CGRect] = [:]
+        frames.reserveCapacity(doc.nodes.count)
+        for node in doc.nodes where structure.visibleIDs.contains(node.id) { frames[node.id] = camera.toScreen(displayFrame(node)) }
+        let highlighted = highlightedEdges()
+        let width = max(edges.width * camera.zoom, edges.minScreenWidth)
+        let radius = edges.cornerRadius * camera.zoom
+        let dot = clamp(width * 1.6, 2.5, 5)
+        let cull = rect.insetBy(dx: -width - dot - 12, dy: -width - dot - 12)
+
+        // Batched by color: one path per tree color, one for the highlighted path.
+        var paths: [String: CGMutablePath] = [:]
+        var ends: [String: [CGPoint]] = [:]
+        var arrows: [String: [(CGPoint, CGPoint)]] = [:]
         for node in doc.nodes {
-            guard let parent = node.parentID, visible.contains(node.id), visible.contains(parent),
-                  let from = frames[parent], let to = frames[node.id] else { continue }
-            let (start, end, c1, c2) = Self.edgeGeometry(from: from, to: to)
-            let path = CGMutablePath()
-            path.move(to: start)
-            path.addCurve(to: end, control1: c1, control2: c2)
+            guard let parent = node.parentID, let to = frames[node.id], let from = frames[parent] else { continue }
+            guard from.union(to).insetBy(dx: -radius - 40, dy: -radius - 40).intersects(cull) else { continue }
+            let route = EdgeRouter.route(from: from, to: to, style: edges.style, cornerRadius: radius)
+            let key = highlighted.contains(node.id) ? "!" : (edges.colorByTree ? structure.colors[node.id] ?? "" : "")
+            let path = paths[key] ?? CGMutablePath()
+            path.addRoute(route)
+            paths[key] = path
+            if edges.endpointDots { ends[key, default: []] += [route.start, route.end] }
+            if edges.arrowheads { arrows[key, default: []].append((route.end, route.endDirection)) }
+        }
+
+        ctx.saveGState()
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        // Draw the highlighted path last so it sits on top.
+        for (key, path) in paths.sorted(by: { ($0.key == "!" ? 1 : 0, $0.key) < ($1.key == "!" ? 1 : 0, $1.key) }) {
+            let isHighlight = key == "!"
+            let color: NSColor = isHighlight ? Theme.accent : (key.isEmpty ? Theme.edge : Theme.treeColor(key))
+            ctx.setStrokeColor(color.cgColor)
+            ctx.setFillColor(color.cgColor)
+            ctx.setLineWidth(isHighlight ? width * 1.5 : width)
             ctx.addPath(path)
             ctx.strokePath()
-            let r = clamp(4 * camera.zoom, 2.5, 4.5)
-            ctx.fillEllipse(in: CGRect(x: start.x - r, y: start.y - r, width: 2 * r, height: 2 * r))
-            ctx.fillEllipse(in: CGRect(x: end.x - r, y: end.y - r, width: 2 * r, height: 2 * r))
-        }
-    }
-
-    /// A smooth connector from the side of `from` facing `to`.
-    static func edgeGeometry(from: CGRect, to: CGRect) -> (CGPoint, CGPoint, CGPoint, CGPoint) {
-        let dx = to.midX - from.midX
-        let dy = to.midY - from.midY
-        let horizontal = abs(dx) * from.height >= abs(dy) * from.width * 0.6
-        if horizontal {
-            let start = CGPoint(x: dx >= 0 ? from.maxX : from.minX, y: from.midY)
-            let end = CGPoint(x: dx >= 0 ? to.minX : to.maxX, y: to.midY)
-            let bend = max(abs(end.x - start.x) * 0.5, 30) * (dx >= 0 ? 1 : -1)
-            return (start, end, CGPoint(x: start.x + bend, y: start.y), CGPoint(x: end.x - bend, y: end.y))
-        }
-        let start = CGPoint(x: from.midX, y: dy >= 0 ? from.maxY : from.minY)
-        let end = CGPoint(x: to.midX, y: dy >= 0 ? to.minY : to.maxY)
-        let bend = max(abs(end.y - start.y) * 0.5, 30) * (dy >= 0 ? 1 : -1)
-        return (start, end, CGPoint(x: start.x, y: start.y + bend), CGPoint(x: end.x, y: end.y - bend))
-    }
-
-    private func drawShadows(_ ctx: CGContext, camera: Camera, in rect: CGRect) {
-        let visible = store.document.visibleNodeIDs
-        ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: -6 * camera.zoom), blur: 28 * camera.zoom,
-                      color: NSColor.black.withAlphaComponent(0.16).cgColor)
-        ctx.setFillColor(Theme.canvasBackground.cgColor)
-        for node in store.document.nodes where visible.contains(node.id) {
-            let screen = camera.toScreen(node.frame)
-            guard screen.insetBy(dx: -60, dy: -60).intersects(rect) else { continue }
-            let radius = 12 * camera.zoom
-            ctx.addPath(CGPath(roundedRect: screen, cornerWidth: radius, cornerHeight: radius, transform: nil))
-            ctx.fillPath()
+            let r = isHighlight ? dot * 1.15 : dot
+            for p in ends[key] ?? [] { ctx.fillEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)) }
+            for (tip, direction) in arrows[key] ?? [] {
+                let size = max(width * 4, 9)
+                let back = tip - direction * size
+                let side = direction.perpendicular * (size * 0.5)
+                ctx.move(to: tip)
+                ctx.addLine(to: back + side)
+                ctx.addLine(to: back - side)
+                ctx.closePath()
+                ctx.fillPath()
+            }
         }
         ctx.restoreGState()
     }
 
+    /// Group regions: a soft tint and a border, outermost first. Titles are drawn by the overlay.
+    private func drawGroups(_ ctx: CGContext, camera: Camera, in rect: CGRect) {
+        let layout = store.groupLayout
+        guard !layout.ordered.isEmpty else { return }
+        let settings = config.groups
+        ctx.saveGState()
+        ctx.setLineWidth(settings.borderWidth)
+        for id in layout.ordered {
+            guard let world = layout.rects[id], let group = layout.groups[id] else { continue }
+            let screen = camera.toScreen(world)
+            guard screen.insetBy(dx: -settings.borderWidth, dy: -settings.borderWidth).intersects(rect) else { continue }
+            let color = Theme.swatch(group.color)
+            let radius = min(settings.cornerRadius * camera.zoom, screen.width / 2, screen.height / 2)
+            let path = CGPath(roundedRect: screen, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            ctx.addPath(path)
+            ctx.setFillColor(color.withAlphaComponent(settings.fillOpacity).cgColor)
+            ctx.fillPath()
+            if settings.borderWidth > 0 {
+                ctx.addPath(path)
+                ctx.setStrokeColor(color.withAlphaComponent(settings.borderOpacity).cgColor)
+                ctx.strokePath()
+            }
+        }
+        ctx.restoreGState()
+    }
+
+    private func drawShadows(_ ctx: CGContext, camera: Camera, in rect: CGRect) {
+        let structure = store.structure
+        let tabs = config.tabs
+        // Shadows are invisible at tiny sizes.
+        guard camera.zoom > 0.08 else { return }
+        var rects: [CGRect] = []
+        for node in store.document.nodes where structure.visibleIDs.contains(node.id) {
+            let screen = camera.toScreen(displayFrame(node))
+            guard screen.width > 6, screen.insetBy(dx: -60, dy: -60).intersects(rect) else { continue }
+            rects.append(screen)
+        }
+        let style = ShadowSprite.Style(cornerRadius: tabs.cornerRadius, blur: 28, opacity: tabs.shadowOpacity,
+                                       backingScale: window?.backingScaleFactor ?? 2)
+        shadowSprite.draw(rects, in: ctx, style: style, zoom: camera.zoom, offset: 6 * camera.zoom)
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        overlay.invalidateLabelCache()
         setNeedsRedraw()
     }
 
     // MARK: Animation
 
-    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    var reduceMotion: Bool {
+        switch config.performance.reduceMotion {
+        case .on: true
+        case .off: false
+        case .system: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        }
+    }
 
-    func animateCamera(to target: Camera, duration: CFTimeInterval = 0.38) {
-        if reduceMotion {
+    func animateCamera(to target: Camera, duration: CFTimeInterval? = nil) {
+        let duration = duration ?? config.camera.flyDuration
+        if reduceMotion || duration <= 0.01 {
             cameraAnimation = nil
             store.camera = target
             return
@@ -320,13 +560,42 @@ final class CanvasView: NSView {
 
     func cancelCameraAnimation() { cameraAnimation = nil }
 
-    func animateNodeFrames(to targets: [UUID: CGRect], completion: @escaping () -> Void) {
-        let from = Dictionary(targets.keys.compactMap { id in store.node(id).map { (id, $0.frame) } }, uniquingKeysWith: { a, _ in a })
-        frameAnimation = (from, targets, CACurrentMediaTime(), reduceMotion ? 0.001 : 0.45, completion)
+    /// Animates tabs on screen from `oldFrames` to their (already final) document frames.
+    func animateFrames(from oldFrames: [UUID: CGRect], duration: CFTimeInterval) {
+        guard !reduceMotion, duration > 0.01 else { return }
+        let now = CACurrentMediaTime()
+        for (id, from) in oldFrames {
+            guard let target = store.node(id)?.frame, target != from else { continue }
+            let current = displayOverrides[id] ?? from
+            visualAnimations[id] = VisualAnimation(from: current, to: target, start: now, duration: duration, isSpawn: false)
+            displayOverrides[id] = current
+        }
         startDisplayLink()
+        layoutNodeViews()
+        setNeedsRedraw()
     }
 
-    private func startDisplayLink() {
+    /// A new tab grows out of its parent.
+    func animateSpawn(_ id: UUID, from origin: CGRect, duration: CFTimeInterval) {
+        guard !reduceMotion, duration > 0.01, let target = store.node(id)?.frame else { return }
+        visualAnimations[id] = VisualAnimation(from: origin, to: target, start: CACurrentMediaTime(), duration: duration, isSpawn: true)
+        displayOverrides[id] = origin
+        nodeViews[id]?.alphaValue = 0
+        startDisplayLink()
+        layoutNodeViews()
+    }
+
+    /// Stops a tab's animation where it is going (when the user grabs it mid-flight).
+    func finishAnimation(of id: UUID) {
+        guard visualAnimations.removeValue(forKey: id) != nil else { return }
+        displayOverrides[id] = nil
+        nodeViews[id]?.alphaValue = 1
+        layoutNodeViews()
+    }
+
+    var isAnimating: Bool { cameraAnimation != nil || !visualAnimations.isEmpty || focusTransition != nil }
+
+    func startDisplayLink() {
         guard displayLink == nil else { return }
         let link = displayLink(target: self, selector: #selector(step(_:)))
         link.add(to: .main, forMode: .common)
@@ -335,37 +604,65 @@ final class CanvasView: NSView {
 
     @objc private func step(_ link: CADisplayLink) {
         let now = CACurrentMediaTime()
-        func ease(_ t: Double) -> CGFloat {
-            let t = CGFloat(min(max(t, 0), 1))
-            return t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
-        }
         if let animation = cameraAnimation {
             let t = (now - animation.start) / animation.duration
-            store.camera = animation.from.interpolated(to: animation.to, t: ease(t), viewSize: bounds.size)
-            if t >= 1 { cameraAnimation = nil; store.camera = animation.to }
+            if t >= 1 {
+                cameraAnimation = nil
+                store.camera = animation.to
+            } else {
+                store.camera = animation.from.interpolated(to: animation.to, t: Easing.inOutCubic(t), viewSize: bounds.size)
+            }
         }
-        if let animation = frameAnimation {
-            let t = (now - animation.start) / animation.duration
-            let e = ease(t)
-            for (id, target) in animation.to {
-                guard let start = animation.from[id], let i = store.document.nodeIndex(id) else { continue }
-                store.document.nodes[i].frame = CGRect(
-                    origin: start.origin.lerp(to: target.origin, e),
-                    size: CGSize(width: start.width + (target.width - start.width) * e,
-                                 height: start.height + (target.height - start.height) * e))
+        if !visualAnimations.isEmpty {
+            for (id, animation) in visualAnimations {
+                let t = (now - animation.start) / animation.duration
+                if t >= 1 {
+                    visualAnimations[id] = nil
+                    displayOverrides[id] = nil
+                    nodeViews[id]?.alphaValue = 1
+                    continue
+                }
+                let e = animation.isSpawn ? Easing.outBack(t) : Easing.inOutCubic(t)
+                let a = animation.from, b = animation.to
+                displayOverrides[id] = CGRect(x: a.minX + (b.minX - a.minX) * e, y: a.minY + (b.minY - a.minY) * e,
+                                              width: max(1, a.width + (b.width - a.width) * e),
+                                              height: max(1, a.height + (b.height - a.height) * e))
+                if animation.isSpawn { nodeViews[id]?.alphaValue = min(1, CGFloat(t) * 2.5) }
             }
             layoutNodeViews()
             setNeedsRedraw()
-            if t >= 1 {
-                frameAnimation = nil
-                animation.completion()
-            }
         }
-        if cameraAnimation == nil, frameAnimation == nil {
+        if focusTransition != nil { stepFocusTransition(now: now) }
+        if cameraAnimation == nil, visualAnimations.isEmpty, focusTransition == nil {
             link.invalidate()
             displayLink = nil
         }
     }
+
+    // MARK: Performance statistics
+
+    private func updateStatsLink() {
+        let wanted = (config.performance.showHUD || benchmark != nil) && window != nil
+        if wanted, statsLink == nil {
+            let link = displayLink(target: self, selector: #selector(statsTick(_:)))
+            link.add(to: .main, forMode: .common)
+            statsLink = link
+        } else if !wanted, let link = statsLink {
+            link.invalidate()
+            statsLink = nil
+            if store.stats != RenderStats() { store.stats = RenderStats() }
+        }
+    }
+
+    @objc private func statsTick(_ link: CADisplayLink) {
+        frameTimes.tick(link.timestamp)
+        benchmark?.tick(timestamp: link.timestamp)
+        if config.performance.showHUD, frameTimes.shouldPublish(link.timestamp) {
+            store.stats = frameTimes.snapshot
+        }
+    }
+
+    func resetFrameStatistics() { frameTimes = FrameTimer() }
 
     // MARK: Global gestures
 
@@ -382,6 +679,11 @@ final class CanvasView: NSView {
             return event
         }
         monitors = [gestureMonitor, clickMonitor].compactMap { $0 }
+        // Keep tab history fresh whenever the user switches away.
+        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.willResignActiveNotification, object: nil,
+                                                                queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveTabStates(for: nil) }
+        })
     }
 
     private func locationIfInside(_ event: NSEvent) -> CGPoint? {
@@ -393,16 +695,23 @@ final class CanvasView: NSView {
         return point
     }
 
+    /// Below this zoom pages are too small to use, so tabs behave like objects: scrolling pans
+    /// the canvas and dragging a page moves its tab.
+    var tabsAreObjects: Bool { store.camera.zoom < config.camera.panCanvasBelowZoom || showsSnapshots }
+
     /// Pinch and ⌘-scroll always zoom the canvas, even over a web page; plain scrolling pans
     /// the canvas when zoomed far out or while space is held.
     /// Returns true when the event was consumed by the canvas.
     private func handleGlobalGesture(_ event: NSEvent) -> Bool {
         guard let point = locationIfInside(event) else { return false }
+        if event.type != .scrollWheel || event.phase == .began { store.cancelPeek() }
+        if store.focusModeTabID != nil || focusTransition != nil { return handleFocusModeGesture(event) }
+        if event.type == .magnify, notePinchIntoTab(event, at: point) { return true }
         switch event.type {
         case .magnify:
             cancelCameraAnimation()
             var camera = store.camera
-            camera.setZoom(camera.zoom * (1 + event.magnification), anchor: point)
+            camera.setZoom(camera.zoom * (1 + event.magnification * config.camera.pinchSensitivity), anchor: point, range: store.zoomRange)
             store.camera = camera
             return true
         case .smartMagnify:
@@ -415,13 +724,13 @@ final class CanvasView: NSView {
         case .scrollWheel:
             if event.modifierFlags.contains(.command) {
                 cancelCameraAnimation()
-                let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY * 0.01 : event.scrollingDeltaY * 0.08
+                let raw = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY * 0.01 : event.scrollingDeltaY * 0.08
                 var camera = store.camera
-                camera.setZoom(camera.zoom * exp(delta), anchor: point)
+                camera.setZoom(camera.zoom * exp(raw * config.camera.scrollZoomSensitivity), anchor: point, range: store.zoomRange)
                 store.camera = camera
                 return true
             }
-            if isSpaceHeld || store.camera.zoom < 0.42 || store.tool.isDrawing || store.tool == .hand {
+            if isSpaceHeld || tabsAreObjects || store.tool.isDrawing || store.tool == .hand {
                 panWithScroll(event)
                 return true
             }
@@ -449,6 +758,8 @@ final class CanvasView: NSView {
     /// Clicking into a web page makes its tab the active one and selects it.
     private func noteClick(_ event: NSEvent) {
         guard let point = locationIfInside(event), let superview else { return }
+        store.cancelPeek()
+        guard store.focusModeTabID == nil else { return }
         let hit = hitTest(convert(point, to: superview))
         guard let nodeView = nodeView(containing: hit) else { return }
         store.activeNodeID = nodeView.nodeID
@@ -466,5 +777,70 @@ final class PassthroughView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         let view = super.hitTest(point)
         return view === self ? nil : view
+    }
+}
+
+enum Easing {
+    static func inOutCubic(_ t: Double) -> CGFloat {
+        let t = CGFloat(min(max(t, 0), 1))
+        return t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
+    }
+
+    /// Overshoots slightly, then settles: a soft "pop" for new tabs.
+    static func outBack(_ t: Double) -> CGFloat {
+        let t = CGFloat(min(max(t, 0), 1))
+        let c1: CGFloat = 1.1, c3 = c1 + 1
+        return 1 + c3 * pow(t - 1, 3) + c1 * pow(t - 1, 2)
+    }
+}
+
+extension CGMutablePath {
+    func addRoute(_ route: EdgeRoute) {
+        for element in route.elements {
+            switch element {
+            case let .move(p): move(to: p)
+            case let .line(p): addLine(to: p)
+            case let .quad(p, c): addQuadCurve(to: p, control: c)
+            case let .curve(p, c1, c2): addCurve(to: p, control1: c1, control2: c2)
+            }
+        }
+    }
+}
+
+/// Rolling frame statistics: smoothed values for the HUD, raw samples for the benchmark.
+struct FrameTimer {
+    struct Series {
+        var smoothed: Double = 0
+        var samples: [Double] = []
+
+        mutating func add(_ sample: Double) {
+            smoothed = smoothed == 0 ? sample : smoothed * 0.9 + sample * 0.1
+            samples.append(sample)
+            if samples.count > 20000 { samples.removeFirst(samples.count - 20000) }
+        }
+    }
+
+    var draw = Series()
+    var layout = Series()
+    var intervals = Series()
+    var liveTabs = 0
+    var snapshotTabs = 0
+    private var lastTimestamp: CFTimeInterval = 0
+    private var lastPublish: CFTimeInterval = 0
+
+    mutating func tick(_ timestamp: CFTimeInterval) {
+        if lastTimestamp > 0 { intervals.add((timestamp - lastTimestamp) * 1000) }
+        lastTimestamp = timestamp
+    }
+
+    mutating func shouldPublish(_ timestamp: CFTimeInterval) -> Bool {
+        guard timestamp - lastPublish > 0.25 else { return false }
+        lastPublish = timestamp
+        return true
+    }
+
+    var snapshot: RenderStats {
+        RenderStats(fps: intervals.smoothed > 0 ? 1000 / intervals.smoothed : 0, drawMilliseconds: draw.smoothed,
+                    layoutMilliseconds: layout.smoothed, liveTabs: liveTabs, snapshotTabs: snapshotTabs)
     }
 }

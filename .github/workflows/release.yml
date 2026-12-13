@@ -1,0 +1,55 @@
+name: Build and release
+
+# Every push to main builds the app and keeps it as a workflow artifact.
+# Pushing a tag like v0.2.0 also publishes a GitHub release with the zipped app.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build (Release, ad-hoc signed)
+        run: |
+          EXTRA=()
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            EXTRA=(MARKETING_VERSION="$VERSION")
+          else
+            VERSION="main-${GITHUB_SHA::7}"
+          fi
+          xcodebuild -project InfinityBrowser.xcodeproj -scheme InfinityBrowser -configuration Release \
+            -destination 'platform=macOS' -derivedDataPath build/DerivedData \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" "${EXTRA[@]}" build
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Package
+        run: |
+          APP=build/DerivedData/Build/Products/Release/InfinityBrowser.app
+          ditto -c -k --keepParent "$APP" "InfinityBrowser-$VERSION.zip"
+          shasum -a 256 "InfinityBrowser-$VERSION.zip" > "InfinityBrowser-$VERSION.zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: InfinityBrowser-${{ env.VERSION }}
+          path: InfinityBrowser-*.zip*
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" InfinityBrowser-*.zip InfinityBrowser-*.zip.sha256 \
+            --title "Infinity Browser $GITHUB_REF_NAME" --generate-notes \
+            --notes "Unsigned build: right-click the app and choose Open the first time (or run xattr -dr com.apple.quarantine InfinityBrowser.app)."

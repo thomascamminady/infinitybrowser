@@ -1,65 +1,412 @@
 import CanvasCore
 import SwiftUI
 
-/// A bird's-eye view of every tab and drawing. Click or drag to move the camera.
+/// A bird's-eye view of every tab and drawing, hosted in a floating panel.
+/// Click to fly there, drag to pan, scroll to zoom, double-click a tab to focus it.
 struct MinimapView: View {
     @Bindable var store: CanvasStore
-    private let size = CGSize(width: 220, height: 140)
-
-    private var worldBounds: CGRect {
-        let viewport = store.camera.visibleWorldRect(viewSize: store.viewSize)
-        let content = store.contentBounds ?? viewport
-        return content.union(viewport).insetBy(dx: -200, dy: -200)
-    }
 
     var body: some View {
-        let world = worldBounds
-        let scale = min(size.width / world.width, size.height / world.height)
-        let offset = CGPoint(x: (size.width - world.width * scale) / 2, y: (size.height - world.height * scale) / 2)
-        func map(_ rect: CGRect) -> CGRect {
-            CGRect(x: (rect.minX - world.minX) * scale + offset.x, y: (rect.minY - world.minY) * scale + offset.y,
-                   width: rect.width * scale, height: rect.height * scale)
+        let settings = store.config.minimap
+        MinimapRepresentable(store: store)
+            .frame(width: settings.width, height: settings.height)
+            .floatingPanel()
+            .opacity(settings.opacity)
+            .opacity(settings.visibility == .auto && !store.minimapNeeded ? 0 : 1)
+            .allowsHitTesting(settings.visibility != .auto || store.minimapNeeded)
+            .animation(.easeOut(duration: 0.2), value: store.minimapNeeded)
+    }
+}
+
+struct MinimapRepresentable: NSViewRepresentable {
+    let store: CanvasStore
+
+    func makeNSView(context: Context) -> MinimapNSView {
+        let view = MinimapNSView(store: store)
+        store.minimap = view
+        return view
+    }
+
+    func updateNSView(_ nsView: MinimapNSView, context: Context) {
+        nsView.needsDisplay = true
+    }
+}
+
+/// Draws the minimap with Core Graphics.
+///
+/// Tabs, edges and drawings are rendered once into a cached bitmap and reused while the camera moves;
+/// each frame only adds the viewport, highlights and the hover title, so panning stays cheap
+/// however many tabs there are.
+@MainActor
+final class MinimapNSView: NSView {
+    let store: CanvasStore
+    private var frozen: MinimapProjection?
+    private var drag: (mode: DragMode, start: CGPoint, moved: Bool)?
+    private var hoveredID: UUID? { didSet { if hoveredID != oldValue { needsDisplay = true } } }
+    private var caches: [Layer: ContentCache] = [:]
+
+    private enum DragMode { case grab(offset: CGPoint), jump }
+
+    /// Drawings change rarely and are the most expensive to rasterize, so they get their own
+    /// bitmap that survives tab moves.
+    private enum Layer { case drawings, tabs }
+
+    /// Static minimap content and what it was drawn from.
+    private struct ContentCache {
+        var image: CGImage
+        var revision: Int
+        var projection: MinimapProjection
+        var scale: CGFloat
+        var dark: Bool
+    }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    init(store: CanvasStore) {
+        self.store = store
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel("Minimap")
+        setAccessibilityHelp("Overview of the canvas. Click to move there, scroll to zoom.")
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// False while `visibility: "auto"` has faded the minimap out; it then skips redrawing.
+    var isShown: Bool {
+        window != nil && (store.config.minimap.visibility != .auto || store.minimapNeeded)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        caches = [:]
+        needsDisplay = true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if trackingAreas.isEmpty {
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                           owner: self, userInfo: nil))
+        }
+    }
+
+    var projection: MinimapProjection {
+        if let frozen { return frozen }
+        let viewport = store.camera.visibleWorldRect(viewSize: store.viewSize)
+        return MinimapProjection(content: store.contentBounds ?? .null, viewport: viewport, size: bounds.size, padding: 8)
+    }
+
+    private func frame(of node: BrowserNode, in projection: MinimapProjection) -> CGRect {
+        projection.toMinimap(store.canvas?.displayFrame(node) ?? node.frame)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext, bounds.width > 0 else { return }
+        let projection = projection
+        let accent = Theme.accent
+
+        ctx.saveGState()
+        ctx.addPath(CGPath(roundedRect: bounds, cornerWidth: 6, cornerHeight: 6, transform: nil))
+        ctx.clip()
+
+        // Drawings, edges and tabs, from the caches when they still fit.
+        let animating = store.canvas?.hasDisplayOverrides ?? false
+        var layers: [ContentCache] = []
+        if store.config.minimap.showDrawings, !store.document.annotations.isEmpty,
+           let drawings = content(.drawings, revision: store.annotationRevision, animating: false, for: projection) {
+            layers.append(drawings)
+        }
+        if let tabs = content(.tabs, revision: store.revision, animating: animating, for: projection) { layers.append(tabs) }
+        for content in layers {
+            let rect = projection.toMinimap(content.projection.world)
+            ctx.saveGState()
+            ctx.interpolationQuality = .medium
+            // Bitmaps draw bottom-up; this view is flipped.
+            ctx.translateBy(x: 0, y: rect.maxY)
+            ctx.scaleBy(x: 1, y: -1)
+            ctx.draw(content.image, in: CGRect(x: rect.minX, y: 0, width: rect.width, height: rect.height))
+            ctx.restoreGState()
         }
 
-        return Canvas { context, _ in
-            let visible = store.document.visibleNodeIDs
-            let frames = Dictionary(store.document.nodes.map { ($0.id, $0.frame) }, uniquingKeysWith: { first, _ in first })
-            var edges = Path()
-            for node in store.document.nodes {
-                guard let parent = node.parentID, visible.contains(node.id), visible.contains(parent),
-                      let from = frames[parent] else { continue }
-                let a = map(from), b = map(node.frame)
-                edges.move(to: CGPoint(x: a.midX, y: a.midY))
-                edges.addLine(to: CGPoint(x: b.midX, y: b.midY))
+        // Selection, the active tab and the hovered tab change without invalidating the cache.
+        let doc = store.document
+        let structure = store.structure
+        if !store.selection.isEmpty {
+            let path = CGMutablePath()
+            var labels: [(CGRect, String)] = []
+            for node in doc.nodes where store.selection.contains(node.id) && structure.visibleIDs.contains(node.id) {
+                let r = frame(of: node, in: projection)
+                path.addRect(r.insetBy(dx: -0.25, dy: -0.25))
+                if r.width > 46, r.height > 12 { labels.append((r, node.displayTitle)) }
             }
-            context.stroke(edges, with: .color(.secondary.opacity(0.6)), lineWidth: 1)
-
-            for annotation in store.document.annotations {
-                let r = map(annotation.bounds).insetBy(dx: -0.5, dy: -0.5)
-                context.fill(Path(r), with: .color(Color(token: annotation.style.strokeColor).opacity(0.35)))
+            ctx.setFillColor(accent.cgColor)
+            ctx.addPath(path)
+            ctx.fillPath()
+            if store.config.minimap.showLabels, labels.count <= 64 {
+                let attributes: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: 8.5, weight: .medium), .foregroundColor: NSColor.white,
+                ]
+                for (r, title) in labels {
+                    NSAttributedString(string: title, attributes: attributes)
+                        .draw(with: r.insetBy(dx: 2, dy: 1), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+                }
             }
-            for node in store.document.nodes where visible.contains(node.id) {
-                let r = map(node.frame)
-                let selected = store.selection.contains(node.id)
-                context.fill(Path(roundedRect: r, cornerRadius: 1.5),
-                             with: .color(selected ? .accentColor : .primary.opacity(0.35)))
-            }
-            let viewport = map(store.camera.visibleWorldRect(viewSize: store.viewSize))
-            context.stroke(Path(roundedRect: viewport, cornerRadius: 2), with: .color(.accentColor), lineWidth: 1.5)
-            context.fill(Path(roundedRect: viewport, cornerRadius: 2), with: .color(.accentColor.opacity(0.08)))
         }
-        .frame(width: size.width, height: size.height)
-        .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-            let worldPoint = CGPoint(x: (value.location.x - offset.x) / scale + world.minX,
-                                     y: (value.location.y - offset.y) / scale + world.minY)
-            var camera = store.camera
-            camera.origin = CGPoint(x: worldPoint.x - store.viewSize.width / 2 / camera.zoom,
-                                    y: worldPoint.y - store.viewSize.height / 2 / camera.zoom)
-            store.canvas?.cancelCameraAnimation()
-            store.camera = camera
-        })
-        .floatingPanel()
+        for id in [store.activeNodeID, hoveredID].compactMap(\.self) {
+            guard let node = store.node(id), structure.visibleIDs.contains(id) else { continue }
+            ctx.setStrokeColor((id == hoveredID ? accent : NSColor.labelColor.withAlphaComponent(0.7)).cgColor)
+            ctx.setLineWidth(1.25)
+            ctx.stroke(frame(of: node, in: projection).insetBy(dx: -1.5, dy: -1.5))
+        }
+
+        // Everything outside the viewport is dimmed.
+        let viewport = projection.toMinimap(store.camera.visibleWorldRect(viewSize: store.viewSize))
+        let shade = CGMutablePath()
+        shade.addRect(bounds)
+        shade.addRoundedRect(in: viewport.intersection(bounds.insetBy(dx: -2, dy: -2)), cornerWidth: 2, cornerHeight: 2)
+        ctx.addPath(shade)
+        ctx.setFillColor(NSColor.black.withAlphaComponent(effectiveAppearance.isDark ? 0.22 : 0.07).cgColor)
+        ctx.fillPath(using: .evenOdd)
+        ctx.setStrokeColor(accent.cgColor)
+        ctx.setLineWidth(1.5)
+        ctx.addPath(CGPath(roundedRect: viewport, cornerWidth: 2, cornerHeight: 2, transform: nil))
+        ctx.strokePath()
+
+        // Title of the tab under the pointer.
+        if let id = hoveredID, let node = store.node(id) {
+            let text = NSAttributedString(string: node.displayTitle, attributes: [
+                .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
+                .foregroundColor: NSColor.labelColor,
+            ])
+            let width = min(ceil(text.size().width) + 12, bounds.width - 8)
+            let pill = CGRect(x: 4, y: bounds.height - 22, width: width, height: 18)
+            ctx.setFillColor(Theme.canvasBackground.withAlphaComponent(0.92).cgColor)
+            ctx.addPath(CGPath(roundedRect: pill, cornerWidth: 5, cornerHeight: 5, transform: nil))
+            ctx.fillPath()
+            text.draw(with: pill.insetBy(dx: 6, dy: 2), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        }
+        ctx.restoreGState()
+    }
+
+    /// A cached layer, re-rendered when what it shows changed or the zoom drifted too far from it.
+    private func content(_ layer: Layer, revision: Int, animating: Bool, for projection: MinimapProjection) -> ContentCache? {
+        let scale = window?.backingScaleFactor ?? 2
+        let dark = effectiveAppearance.isDark
+        if let cache = caches[layer], !animating, cache.revision == revision, cache.scale == scale, cache.dark == dark,
+           cache.projection.size == projection.size {
+            // Shrinking the bitmap stays sharp; enlarging it would blur, so re-render then.
+            let ratio = projection.scale / cache.projection.scale
+            if ratio <= 1.001, ratio > 0.8 { return cache }
+        }
+        let width = Int((bounds.width * scale).rounded(.up)), height = Int((bounds.height * scale).rounded(.up))
+        guard width > 0, height > 0,
+              let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        // Draw top-down like the view.
+        ctx.translateBy(x: 0, y: CGFloat(height))
+        ctx.scaleBy(x: scale, y: -scale)
+        let previous = NSGraphicsContext.current
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            switch layer {
+            case .drawings: drawDrawings(in: ctx, projection: projection)
+            case .tabs: drawTabs(in: ctx, projection: projection)
+            }
+        }
+        NSGraphicsContext.current = previous
+        guard let image = ctx.makeImage() else { return nil }
+        let fresh = ContentCache(image: image, revision: revision, projection: projection, scale: scale, dark: dark)
+        caches[layer] = fresh
+        return fresh
+    }
+
+    /// Drawings, faintly, simplified to a few segments each.
+    private func drawDrawings(in ctx: CGContext, projection: MinimapProjection) {
+        ctx.setLineWidth(1)
+        ctx.setLineJoin(.round)
+        for annotation in store.document.annotations {
+            ctx.setStrokeColor(Theme.color(annotation.style.strokeColor).withAlphaComponent(0.45).cgColor)
+            if annotation.kind.isLinear, annotation.points.count > 1 {
+                let step = max(1, annotation.points.count / 24)
+                ctx.move(to: projection.toMinimap(annotation.points[0]))
+                for i in stride(from: step, to: annotation.points.count, by: step) {
+                    ctx.addLine(to: projection.toMinimap(annotation.points[i]))
+                }
+                ctx.addLine(to: projection.toMinimap(annotation.points[annotation.points.count - 1]))
+                ctx.strokePath()
+            } else {
+                let r = projection.toMinimap(annotation.bounds)
+                if annotation.kind == .ellipse { ctx.strokeEllipse(in: r) } else { ctx.stroke(r) }
+            }
+        }
+    }
+
+    /// Edges and tabs, batched into one path per color.
+    private func drawTabs(in ctx: CGContext, projection: MinimapProjection) {
+        let settings = store.config.minimap
+        let doc = store.document
+        let structure = store.structure
+
+        // Groups, as tinted regions underneath.
+        let groups = store.groupLayout
+        for id in groups.ordered {
+            guard let world = groups.rects[id], let group = groups.groups[id] else { continue }
+            let r = projection.toMinimap(world)
+            let color = Theme.swatch(group.color)
+            let path = CGPath(roundedRect: r, cornerWidth: min(4, r.width / 4, r.height / 4), cornerHeight: min(4, r.width / 4, r.height / 4), transform: nil)
+            ctx.addPath(path)
+            ctx.setFillColor(color.withAlphaComponent(0.14).cgColor)
+            ctx.fillPath()
+            ctx.addPath(path)
+            ctx.setStrokeColor(color.withAlphaComponent(0.6).cgColor)
+            ctx.setLineWidth(1)
+            ctx.strokePath()
+        }
+
+        if settings.showEdges {
+            // The same routes, colors, dots and arrowheads as on the canvas, scaled down (with a
+            // minimum width so they stay visible).
+            let edges = store.config.edges
+            let index = doc.index
+            let scale = projection.scale
+            let width = min(max(edges.width * scale, 1), 2.5)
+            let radius = edges.cornerRadius * scale
+            let dot = min(max(width * 1.2, 1.1), 2.2)
+            var paths: [String: CGMutablePath] = [:]
+            var ends: [String: [CGPoint]] = [:]
+            var arrows: [String: [(CGPoint, CGPoint)]] = [:]
+            for node in doc.nodes {
+                guard let parentID = node.parentID, structure.visibleIDs.contains(node.id), let parent = index.byID[parentID] else { continue }
+                let route = EdgeRouter.route(from: frame(of: parent, in: projection), to: frame(of: node, in: projection),
+                                             style: edges.style, cornerRadius: radius)
+                let key = settings.colorByTree ? structure.colors[node.id] ?? "" : ""
+                let path = paths[key] ?? CGMutablePath()
+                path.addRoute(route)
+                paths[key] = path
+                if edges.endpointDots { ends[key, default: []] += [route.start, route.end] }
+                if edges.arrowheads { arrows[key, default: []].append((route.end, route.endDirection)) }
+            }
+            ctx.saveGState()
+            ctx.setLineWidth(width)
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            for (key, path) in paths {
+                let color = (key.isEmpty ? Theme.edge : Theme.treeColor(key)).cgColor
+                ctx.setStrokeColor(color)
+                ctx.setFillColor(color)
+                ctx.addPath(path)
+                ctx.strokePath()
+                for p in ends[key] ?? [] { ctx.fillEllipse(in: CGRect(x: p.x - dot, y: p.y - dot, width: 2 * dot, height: 2 * dot)) }
+                for (tip, direction) in arrows[key] ?? [] {
+                    let size = max(width * 3.5, 4)
+                    let back = tip - direction * size
+                    let side = direction.perpendicular * (size * 0.5)
+                    ctx.move(to: tip)
+                    ctx.addLine(to: back + side)
+                    ctx.addLine(to: back - side)
+                    ctx.closePath()
+                    ctx.fillPath()
+                }
+            }
+            ctx.restoreGState()
+        }
+
+        var fills: [String: CGMutablePath] = [:]
+        var labels: [(CGRect, String)] = []
+        for node in doc.nodes where structure.visibleIDs.contains(node.id) {
+            let r = frame(of: node, in: projection)
+            let key = node.color ?? (settings.colorByTree ? structure.colors[node.id] ?? "" : "")
+            let path = fills[key] ?? CGMutablePath()
+            let radius = min(2, r.width / 4, r.height / 4)
+            if radius >= 1 {
+                path.addRoundedRect(in: r.insetBy(dx: -0.25, dy: -0.25), cornerWidth: radius, cornerHeight: radius)
+            } else {
+                path.addRect(r.insetBy(dx: -0.25, dy: -0.25))
+            }
+            fills[key] = path
+            if settings.showLabels, r.width > 46, r.height > 12 { labels.append((r, node.displayName)) }
+        }
+        for (key, path) in fills {
+            let color = key.isEmpty ? NSColor.labelColor.withAlphaComponent(0.3) : Theme.treeColor(key).withAlphaComponent(0.55)
+            ctx.setFillColor(color.cgColor)
+            ctx.addPath(path)
+            ctx.fillPath()
+        }
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 8.5, weight: .medium),
+            .foregroundColor: NSColor.labelColor.withAlphaComponent(0.85),
+        ]
+        for (r, title) in labels {
+            NSAttributedString(string: title, attributes: attributes)
+                .draw(with: r.insetBy(dx: 2, dy: 1), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        }
+    }
+
+    /// The tab under a minimap point.
+    private func node(at point: CGPoint, in projection: MinimapProjection) -> UUID? {
+        let structure = store.structure
+        return store.document.nodes.reversed().first {
+            structure.visibleIDs.contains($0.id) && projection.toMinimap($0.frame).insetBy(dx: -2, dy: -2).contains(point)
+        }?.id
+    }
+
+    // MARK: Mouse
+
+    override func mouseMoved(with event: NSEvent) {
+        hoveredID = node(at: convert(event.locationInWindow, from: nil), in: projection)
+    }
+
+    override func mouseExited(with event: NSEvent) { hoveredID = nil }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let projection = projection
+        if event.clickCount == 2, let id = node(at: point, in: projection) {
+            store.focusNode(id)
+            return
+        }
+        frozen = projection
+        store.canvas?.cancelCameraAnimation()
+        let viewport = projection.toMinimap(store.camera.visibleWorldRect(viewSize: store.viewSize))
+        if viewport.contains(point) {
+            drag = (.grab(offset: point - viewport.center), point, false)
+        } else {
+            drag = (.jump, point, false)
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard var drag, let frozen else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        if point.distance(to: drag.start) > 2 { drag.moved = true }
+        self.drag = drag
+        guard drag.moved else { return }
+        let center: CGPoint = switch drag.mode {
+        case let .grab(offset): point - offset
+        case .jump: point
+        }
+        store.camera = frozen.camera(centeredAt: center, zoom: store.camera.zoom, viewSize: store.viewSize)
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { drag = nil; frozen = nil; needsDisplay = true }
+        guard let drag, let frozen, !drag.moved, case .jump = drag.mode else { return }
+        // A click flies there.
+        store.setCamera(frozen.camera(centeredAt: drag.start, zoom: store.camera.zoom, viewSize: store.viewSize), animated: true)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        let raw = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY * 0.01 : event.scrollingDeltaY * 0.08
+        store.canvas?.cancelCameraAnimation()
+        store.zoom(by: exp(raw * store.config.camera.scrollZoomSensitivity), animated: false)
     }
 }
 
@@ -103,7 +450,17 @@ struct TabSwitcher: View {
                                         .foregroundStyle(.secondary)
                                         .frame(width: 18)
                                     VStack(alignment: .leading, spacing: 1) {
-                                        Text(node.displayTitle).lineLimit(1)
+                                        HStack(spacing: 6) {
+                                            if let label = node.label, !label.isEmpty {
+                                                Text(label)
+                                                    .font(.system(size: 11, weight: .semibold))
+                                                    .foregroundStyle(.white)
+                                                    .padding(.horizontal, 6)
+                                                    .padding(.vertical, 1)
+                                                    .background(Capsule().fill(node.color.flatMap { NSColor(hex: $0) }.map(Color.init(nsColor:)) ?? Color.accentColor))
+                                            }
+                                            Text(node.displayTitle).lineLimit(1)
+                                        }
                                         Text(node.url.isEmpty ? "New Tab" : node.url)
                                             .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                                     }

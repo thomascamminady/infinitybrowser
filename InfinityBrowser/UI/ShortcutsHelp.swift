@@ -1,55 +1,68 @@
 import SwiftUI
 
-/// The "?" cheat sheet.
+/// The "?" cheat sheet, built from the shortcuts in the config file.
 struct ShortcutsHelp: View {
+    let store: CanvasStore
     @Binding var isPresented: Bool
 
-    private let sections: [(String, [(String, String)])] = [
-        ("Tabs", [
-            ("New tab", "⌘T"),
-            ("New child tab", "⌥⌘T"),
-            ("Open link as child tab", "⌘-click"),
-            ("…and jump to it", "⇧⌘-click"),
-            ("Address bar", "⌘L"),
-            ("Focus tab", "⌘↩ · double-click title"),
-            ("Fill window with tab", "⌥⌘F"),
-            ("Back / Forward / Reload", "⌘[ · ⌘] · ⌘R"),
-            ("Next / previous tab", "⇧⌘] · ⇧⌘["),
-            ("Find a tab", "⌘K"),
-            ("Collapse children", "⌥⌘."),
-            ("Close tab", "⌘W · ⌫"),
-        ]),
-        ("Canvas", [
-            ("Pan", "Scroll · Space-drag · H"),
-            ("Zoom", "Pinch · ⌘-scroll · ⌘= / ⌘−"),
-            ("Zoom to fit / selection", "⇧1 · ⇧2"),
-            ("Actual size", "⌘0"),
-            ("Tidy up tree", "⌥⌘L"),
-            ("Snap to grid", "⇧⌘'"),
-            ("Show grid", "G · ⌘'"),
-            ("Minimap", "⇧⌘M"),
-        ]),
-        ("Drawing", [
-            ("Select", "V · 1"),
-            ("Rectangle / Diamond / Ellipse", "R · D · O"),
-            ("Arrow / Line", "A · L"),
-            ("Draw (ink)", "P"),
-            ("Text", "T · double-click"),
-            ("Eraser", "E"),
-            ("Keep tool active", "Q"),
-            ("Square / straight angles", "hold ⇧"),
-            ("From center · no snapping", "hold ⌥"),
-        ]),
-        ("Editing", [
-            ("Undo / Redo", "⌘Z · ⇧⌘Z"),
-            ("Copy / Paste / Duplicate", "⌘C · ⌘V · ⌘D"),
-            ("Select all", "⌘A"),
-            ("Nudge", "Arrows · ⇧Arrows"),
-            ("Edit text or label", "↩ · double-click"),
-            ("Behind / above tabs", "⌥⌘[ · ⌥⌘]"),
-            ("Paste a link", "creates a tab"),
-        ]),
-    ]
+    private func menu(_ name: String) -> String { store.keyBindings.menu[name]?.description ?? "—" }
+    private func canvas(_ name: String) -> String {
+        let keys = store.keyBindings.keys(forCanvasAction: name)
+        return keys.isEmpty ? "—" : keys.map(\.description).joined(separator: " · ")
+    }
+    private func tool(_ tool: Tool) -> String {
+        store.keyBindings.tools.filter { $0.tool == tool }.map(\.stroke.description).joined(separator: " · ")
+    }
+
+    private var sections: [(String, [(String, String)])] {
+        [
+            ("Tabs", [
+                ("New tab · child tab", "\(menu("newTab")) · \(menu("newChildTab"))"),
+                ("Open link as child tab", "⌘-click"),
+                ("…the other way round", "⇧⌘-click"),
+                ("Connect / spawn", "drag the ⊕ beside a tab"),
+                ("Address bar", menu("openLocation")),
+                ("Focus mode (fill the window)", "\(menu("toggleFocusMode")) · double-click header · pinch"),
+                ("Zoom to tab", menu("focusTab")),
+                ("Walk the tree", "\(canvas("navigateLeft")) \(canvas("navigateRight")) \(canvas("navigateUp")) \(canvas("navigateDown"))"),
+                ("Back · Forward · Reload", "\(menu("back")) · \(menu("forward")) · \(menu("reload"))"),
+                ("Find a tab", menu("findTab")),
+                ("Collapse children", menu("toggleChildren")),
+                ("Close · reopen closed", "\(menu("closeTab")) · \(menu("reopenClosedTab"))"),
+            ]),
+            ("Canvas", [
+                ("Pan", "Scroll · Space-drag · \(tool(.hand))"),
+                ("Zoom", "Pinch · ⌘-scroll · \(menu("zoomIn")) / \(menu("zoomOut"))"),
+                ("Zoom to fit · selection", "\(canvas("zoomToFit")) · \(canvas("zoomToSelection"))"),
+                ("Actual size", menu("actualSize")),
+                ("Tidy up", menu("tidyUp")),
+                ("Snap to grid", menu("toggleSnapToGrid")),
+                ("Show grid", "\(canvas("toggleGrid")) · \(menu("toggleGrid"))"),
+                ("Minimap", menu("toggleMinimap")),
+                ("Settings file", menu("openSettings")),
+            ]),
+            ("Drawing", [
+                ("Select", tool(.select)),
+                ("Rectangle · Diamond · Ellipse", "\(tool(.rectangle)) · \(tool(.diamond)) · \(tool(.ellipse))"),
+                ("Arrow · Line", "\(tool(.arrow)) · \(tool(.line))"),
+                ("Draw (ink)", tool(.pen)),
+                ("Text", "\(tool(.text)) · double-click"),
+                ("Eraser", tool(.eraser)),
+                ("Keep tool active", canvas("toggleToolLock")),
+                ("Square / straight angles", "hold ⇧"),
+                ("From center · no snapping", "hold ⌥"),
+            ]),
+            ("Editing", [
+                ("Undo · Redo", "⌘Z · ⇧⌘Z"),
+                ("Copy · Paste · Duplicate", "⌘C · ⌘V · \(menu("duplicate"))"),
+                ("Select all", "⌘A"),
+                ("Nudge", "Arrows · ⇧Arrows"),
+                ("Edit text or address", canvas("editSelection")),
+                ("Behind · above tabs", "\(menu("sendBehindTabs")) · \(menu("bringToFront"))"),
+                ("Paste a link", "creates a tab"),
+            ]),
+        ]
+    }
 
     var body: some View {
         ZStack {
@@ -68,6 +81,7 @@ struct ShortcutsHelp: View {
                         .keyboardShortcut(.cancelAction)
                         .accessibilityLabel("Close")
                 }
+                let sections = sections
                 Grid(alignment: .topLeading, horizontalSpacing: 36, verticalSpacing: 18) {
                     GridRow {
                         section(sections[0])
@@ -78,7 +92,7 @@ struct ShortcutsHelp: View {
                         section(sections[3])
                     }
                 }
-                Text("Inspired by Canvas browser · canvasbrowser.io")
+                Text("Every shortcut can be changed in the settings file (\(menu("openSettings"))). Inspired by Canvas browser · canvasbrowser.io")
                     .font(.footnote)
                     .foregroundStyle(.tertiary)
             }
@@ -88,6 +102,7 @@ struct ShortcutsHelp: View {
         }
     }
 
+    @ViewBuilder
     private func section(_ section: (String, [(String, String)])) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(section.0).font(.headline)

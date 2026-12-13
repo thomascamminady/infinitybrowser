@@ -5,8 +5,10 @@ import Foundation
 ///
 /// Both coordinate systems are y-down. `origin` is the world point shown at the view's top-left corner.
 public struct Camera: Codable, Equatable, Sendable {
-    public static let minZoom: CGFloat = 0.04
-    public static let maxZoom: CGFloat = 4
+    /// Absolute limits. The configurable range (`camera.minZoom`/`camera.maxZoom`) lies within these.
+    public static let minZoom: CGFloat = 0.02
+    public static let maxZoom: CGFloat = 8
+    public static let defaultZoomRange: ClosedRange<CGFloat> = 0.04 ... 4
 
     public var origin: CGPoint
     public var zoom: CGFloat
@@ -42,9 +44,9 @@ public struct Camera: Codable, Equatable, Sendable {
     }
 
     /// Changes the zoom while keeping the world point under `anchor` (screen coordinates) fixed.
-    public mutating func setZoom(_ newZoom: CGFloat, anchor: CGPoint) {
+    public mutating func setZoom(_ newZoom: CGFloat, anchor: CGPoint, range: ClosedRange<CGFloat> = Camera.defaultZoomRange) {
         let world = toWorld(anchor)
-        zoom = clamp(newZoom, Camera.minZoom, Camera.maxZoom)
+        zoom = clamp(clamp(newZoom, range.lowerBound, range.upperBound), Camera.minZoom, Camera.maxZoom)
         origin = world - anchor / zoom
     }
 
@@ -53,7 +55,8 @@ public struct Camera: Codable, Equatable, Sendable {
         _ rect: CGRect,
         viewSize: CGSize,
         padding: CGFloat = 60,
-        maxZoom: CGFloat = 1
+        maxZoom: CGFloat = 1,
+        minZoom: CGFloat = Camera.defaultZoomRange.lowerBound
     ) -> Camera {
         guard !rect.isNull, rect.width > 0 || rect.height > 0 else {
             return Camera(origin: rect.origin - CGPoint(x: viewSize.width / 2, y: viewSize.height / 2), zoom: 1)
@@ -62,7 +65,7 @@ public struct Camera: Codable, Equatable, Sendable {
         let availableHeight = max(viewSize.height - 2 * padding, 40)
         let zoomX = rect.width > 0 ? availableWidth / rect.width : .infinity
         let zoomY = rect.height > 0 ? availableHeight / rect.height : .infinity
-        let zoom = clamp(min(zoomX, zoomY, maxZoom), Camera.minZoom, Camera.maxZoom)
+        let zoom = clamp(max(min(zoomX, zoomY, maxZoom), minZoom), Camera.minZoom, Camera.maxZoom)
         let origin = CGPoint(
             x: rect.midX - viewSize.width / 2 / zoom,
             y: rect.midY - viewSize.height / 2 / zoom

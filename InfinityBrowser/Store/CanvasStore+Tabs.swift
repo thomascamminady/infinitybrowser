@@ -10,14 +10,16 @@ extension CanvasStore {
 
     /// Visible tabs in depth-first tree order (roots top-to-bottom, children top-to-bottom).
     var tabsInTreeOrder: [BrowserNode] {
+        let index = document.index
         var result: [BrowserNode] = []
-        func visit(_ parent: UUID?) {
-            for child in document.children(of: parent) {
+        var visited = Set<UUID>()
+        func visit(_ nodes: [BrowserNode]) {
+            for child in nodes where visited.insert(child.id).inserted {
                 result.append(child)
-                if !child.isCollapsed { visit(child.id) }
+                if !child.isCollapsed { visit(index.children(of: child.id)) }
             }
         }
-        visit(nil)
+        visit(index.roots)
         return result
     }
 
@@ -36,11 +38,15 @@ extension CanvasStore {
 
     /// Tabs whose title or address matches `query`, for the quick switcher.
     func searchTabs(_ query: String) -> [BrowserNode] {
-        let tabs = tabsInTreeOrder + document.nodes.filter { !document.isNodeVisible($0.id) }
+        let visible = structure.visibleIDs
+        let tabs = tabsInTreeOrder + document.nodes.filter { !visible.contains($0.id) }
         let terms = query.lowercased().split(separator: " ")
         guard !terms.isEmpty else { return tabs }
+        let groups = groupIndex
         return tabs.filter { node in
-            let haystack = (node.title + " " + node.url).lowercased()
+            // Labels and the names of the groups a tab is in count too.
+            let groupTitles = groups.ancestors(of: node.id).compactMap { groups.byID[$0]?.title }
+            let haystack = ([node.title, node.url, node.label ?? ""] + groupTitles).joined(separator: " ").lowercased()
             return terms.allSatisfy { haystack.contains($0) }
         }
     }

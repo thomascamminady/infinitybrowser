@@ -4,25 +4,26 @@ import SwiftUI
 /// The floating tool strip at the top of the window.
 struct ToolbarView: View {
     @Bindable var store: CanvasStore
-    @Binding var showingSwitcher: Bool
+
+    private func menu(_ name: String) -> String { store.keyBindings.menu[name].map { " (\($0))" } ?? "" }
 
     var body: some View {
         HStack(spacing: 2) {
-            ToolbarButton(symbol: "plus", help: "New Tab (⌘T)") { store.newTab() }
-            ToolbarButton(symbol: "magnifyingglass", help: "Find Tab (⌘K)") { showingSwitcher.toggle() }
-                .keyboardShortcut("k")
+            ToolbarButton(symbol: "plus", help: "New Tab\(menu("newTab"))") { store.newTab() }
+            ToolbarButton(symbol: "magnifyingglass", help: "Find Tab\(menu("findTab"))") { store.showingSwitcher.toggle() }
 
             Divider().frame(height: 22).padding(.horizontal, 4)
 
             ToolbarButton(symbol: store.toolLocked ? "lock.fill" : "lock.open",
-                          help: "Keep selected tool active after drawing (Q)",
+                          help: "Keep selected tool active after drawing\(store.keyBindings.keys(forCanvasAction: "toggleToolLock").first.map { " (\($0))" } ?? "")",
                           isActive: store.toolLocked) { store.toolLocked.toggle() }
 
             ForEach(Tool.allCases) { tool in
+                let keys = store.keyBindings.tools.filter { $0.tool == tool }.map(\.stroke)
                 ToolbarButton(symbol: tool.symbol,
-                              help: "\(tool.label) — \(String(tool.key).uppercased())\(tool.numberKey.map { " or \($0)" } ?? "")",
+                              help: keys.isEmpty ? tool.label : "\(tool.label) — \(keys.map(\.description).joined(separator: " or "))",
                               isActive: store.tool == tool,
-                              badge: tool.numberKey.map(String.init)) {
+                              badge: keys.first { if case .character(let c) = $0.key { c.isNumber && $0.modifiers.isEmpty } else { false } }?.description) {
                     store.tool = tool
                     store.canvas?.window?.makeFirstResponder(store.canvas)
                 }
@@ -30,8 +31,9 @@ struct ToolbarView: View {
 
             Divider().frame(height: 22).padding(.horizontal, 4)
 
-            ToolbarButton(symbol: "rectangle.3.group", help: "Tidy Up Tree (⌥⌘L)") { store.tidyUp() }
-            ToolbarButton(symbol: "arrow.up.left.and.arrow.down.right", help: "Zoom to Fit (⇧1)") { store.zoomToFitAll() }
+            ToolbarButton(symbol: "rectangle.3.group", help: "Tidy Up\(menu("tidyUp"))") { store.tidyUp() }
+            ToolbarButton(symbol: "arrow.up.left.and.arrow.down.right", help: "Zoom to Fit\(menu("zoomToFit"))") { store.zoomToFitAll() }
+            ToolbarButton(symbol: "gearshape", help: "Settings File\(menu("openSettings"))") { store.settings.openInEditor() }
             ToolbarButton(symbol: "questionmark.circle", help: "Keyboard Shortcuts (?)", isActive: store.showingHelp) {
                 store.showingHelp.toggle()
             }
@@ -84,7 +86,7 @@ struct ZoomControls: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ToolbarButton(symbol: "minus", help: "Zoom Out (⌘−)") { store.zoom(by: 0.8) }
+            ToolbarButton(symbol: "minus", help: "Zoom Out") { store.zoomOut() }
             Button { store.resetZoom() } label: {
                 Text("\(Int((store.camera.zoom * 100).rounded()))%")
                     .font(.system(size: 12, weight: .medium).monospacedDigit())
@@ -93,7 +95,7 @@ struct ZoomControls: View {
             }
             .buttonStyle(.plain)
             .help("Reset to 100% (⌘0)")
-            ToolbarButton(symbol: "plus", help: "Zoom In (⌘=)") { store.zoom(by: 1.25) }
+            ToolbarButton(symbol: "plus", help: "Zoom In") { store.zoomIn() }
             Divider().frame(height: 22).padding(.horizontal, 4)
             ToolbarButton(symbol: "arrow.uturn.backward", help: "Undo (⌘Z)") {
                 store.canvas?.window?.undoManager?.undo()

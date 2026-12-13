@@ -1,9 +1,117 @@
 import CoreGraphics
 import Foundation
 
-// MARK: - Tree queries
+// MARK: - Index
+
+/// A read-only index over the tab forest. Building it is O(n); every query is then O(answer).
+/// Build one per operation instead of calling the O(n) document helpers in a loop.
+public struct TreeIndex: Sendable {
+    public let byID: [UUID: BrowserNode]
+    /// Children per parent, in document order (unsorted).
+    public let childIDs: [UUID: [UUID]]
+    /// Tabs without a (surviving) parent, in document order.
+    public let rootIDs: [UUID]
+
+    public init(_ nodes: [BrowserNode]) {
+        let byID = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var childIDs: [UUID: [UUID]] = [:]
+        var rootIDs: [UUID] = []
+        var seen = Set<UUID>()
+        for node in nodes where seen.insert(node.id).inserted {
+            if let parent = node.parentID, parent != node.id, byID[parent] != nil {
+                childIDs[parent, default: []].append(node.id)
+            } else {
+                rootIDs.append(node.id)
+            }
+        }
+        self.byID = byID
+        self.childIDs = childIDs
+        self.rootIDs = rootIDs
+    }
+
+    public init(_ document: CanvasDocument) { self.init(document.nodes) }
+
+    public func node(_ id: UUID) -> BrowserNode? { byID[id] }
+
+    /// Valid parent of `id`, or nil for roots (dangling parent references count as roots).
+    public func parent(of id: UUID) -> UUID? {
+        guard let parent = byID[id]?.parentID, parent != id, byID[parent] != nil else { return nil }
+        return parent
+    }
+
+    /// Children ordered top-to-bottom, then left-to-right.
+    public func children(of id: UUID) -> [BrowserNode] {
+        (childIDs[id] ?? []).compactMap { byID[$0] }
+            .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+    }
+
+    public var roots: [BrowserNode] {
+        rootIDs.compactMap { byID[$0] }
+            .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+    }
+
+    /// All descendants, depth first. Cycle-safe.
+    public func descendants(of id: UUID) -> [UUID] {
+        var result: [UUID] = []
+        var visited: Set<UUID> = [id]
+        var stack = childIDs[id] ?? []
+        while let current = stack.popLast() {
+            guard visited.insert(current).inserted else { continue }
+            result.append(current)
+            stack.append(contentsOf: childIDs[current] ?? [])
+        }
+        return result
+    }
+
+    /// Ancestors from the parent up to the root. Cycle-safe.
+    public func ancestors(of id: UUID) -> [UUID] {
+        var result: [UUID] = []
+        var visited: Set<UUID> = [id]
+        var current = parent(of: id)
+        while let parent = current, visited.insert(parent).inserted {
+            result.append(parent)
+            current = self.parent(of: parent)
+        }
+        return result
+    }
+
+    public func root(of id: UUID) -> UUID { ancestors(of: id).last ?? id }
+
+    public func depth(of id: UUID) -> Int { ancestors(of: id).count }
+
+    /// Tabs not hidden inside a collapsed subtree. Tabs caught in a parent cycle stay visible.
+    public var visibleIDs: Set<UUID> {
+        var visible = Set<UUID>()
+        var reached = Set<UUID>()
+        var stack = rootIDs.map { ($0, true) }
+        while let (id, isVisible) = stack.popLast() {
+            guard reached.insert(id).inserted, let node = byID[id] else { continue }
+            if isVisible { visible.insert(id) }
+            let childrenVisible = isVisible && !node.isCollapsed
+            stack.append(contentsOf: (childIDs[id] ?? []).map { ($0, childrenVisible) })
+        }
+        for id in byID.keys where !reached.contains(id) { visible.insert(id) }
+        return visible
+    }
+
+    /// Root of every tab, computed in one pass.
+    public var rootByID: [UUID: UUID] {
+        var result: [UUID: UUID] = [:]
+        for root in rootIDs {
+            result[root] = root
+            for id in descendants(of: root) { result[id] = root }
+        }
+        return result
+    }
+
+    public var childCounts: [UUID: Int] { childIDs.mapValues(\.count) }
+}
+
+// MARK: - Document queries
 
 public extension CanvasDocument {
+    var index: TreeIndex { TreeIndex(self) }
+
     func node(_ id: UUID) -> BrowserNode? { nodes.first { $0.id == id } }
     func nodeIndex(_ id: UUID) -> Int? { nodes.firstIndex { $0.id == id } }
     func annotation(_ id: UUID) -> Annotation? { annotations.first { $0.id == id } }
@@ -11,69 +119,26 @@ public extension CanvasDocument {
 
     /// Children of `parent` (or the roots when `parent` is nil), ordered top-to-bottom.
     func children(of parent: UUID?) -> [BrowserNode] {
-        let ids = Set(nodes.map(\.id))
-        return nodes
-            .filter { node in
-                if let parent { return node.parentID == parent }
-                return node.parentID.map { !ids.contains($0) } ?? true
-            }
-            .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+        let index = self.index
+        return parent.map { index.children(of: $0) } ?? index.roots
     }
 
-    func descendants(of id: UUID) -> [UUID] {
-        var result: [UUID] = []
-        var stack = [id]
-        while let current = stack.popLast() {
-            for child in nodes where child.parentID == current {
-                result.append(child.id)
-                stack.append(child.id)
-            }
-        }
-        return result
-    }
-
-    func ancestors(of id: UUID) -> [UUID] {
-        var result: [UUID] = []
-        var current = node(id)?.parentID
-        var guardCount = 0
-        while let parent = current, let parentNode = node(parent), guardCount < nodes.count {
-            result.append(parent)
-            current = parentNode.parentID
-            guardCount += 1
-        }
-        return result
-    }
+    func descendants(of id: UUID) -> [UUID] { index.descendants(of: id) }
+    func ancestors(of id: UUID) -> [UUID] { index.ancestors(of: id) }
 
     /// A node is hidden when one of its ancestors is collapsed.
     func isNodeVisible(_ id: UUID) -> Bool {
-        !ancestors(of: id).contains { node($0)?.isCollapsed == true }
+        let index = self.index
+        return !index.ancestors(of: id).contains { index.byID[$0]?.isCollapsed == true }
     }
 
     /// All tabs not hidden inside a collapsed subtree. Linear time, safe against cycles.
-    var visibleNodeIDs: Set<UUID> {
-        let byID = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var memo: [UUID: Bool] = [:]
-        func visible(_ id: UUID, depth: Int) -> Bool {
-            if let known = memo[id] { return known }
-            guard depth <= nodes.count, let parentID = byID[id]?.parentID, let parent = byID[parentID] else {
-                memo[id] = true
-                return true
-            }
-            let result = !parent.isCollapsed && visible(parentID, depth: depth + 1)
-            memo[id] = result
-            return result
-        }
-        return Set(nodes.map(\.id).filter { visible($0, depth: 0) })
-    }
+    var visibleNodeIDs: Set<UUID> { index.visibleIDs }
 
     /// Number of direct children per tab.
-    var childCounts: [UUID: Int] {
-        nodes.reduce(into: [:]) { counts, node in
-            if let parent = node.parentID { counts[parent, default: 0] += 1 }
-        }
-    }
+    var childCounts: [UUID: Int] { index.childCounts }
 
-    func hasChildren(_ id: UUID) -> Bool { nodes.contains { $0.parentID == id } }
+    func hasChildren(_ id: UUID) -> Bool { nodes.contains { $0.parentID == id && $0.id != id } }
 
     /// Removes the given nodes. Children of removed nodes are re-attached to their nearest surviving ancestor.
     mutating func removeNodes(_ ids: Set<UUID>) {
@@ -94,117 +159,68 @@ public extension CanvasDocument {
                 nodes[i].parentID = survivingAncestor(parent)
             }
         }
+        pruneGroups()
     }
 
-    /// Finds a frame of `size` near `preferred` that doesn't overlap any visible node, scanning downwards.
-    func freeFrame(near preferred: CGRect, spacing: CGFloat = 60, ignoring: Set<UUID> = []) -> CGRect {
-        let obstacles = nodes.filter { !ignoring.contains($0.id) && isNodeVisible($0.id) }.map(\.frame)
+    /// Whether `child` may be attached under `newParent` (nil = detach). Refuses cycles.
+    func canReparent(_ child: UUID, to newParent: UUID?) -> Bool {
+        let index = self.index
+        guard index.byID[child] != nil else { return false }
+        guard let newParent else { return true }
+        guard newParent != child, index.byID[newParent] != nil else { return false }
+        return !index.descendants(of: child).contains(newParent)
+    }
+
+    /// Attaches `child` (with its subtree) under `newParent`, or makes it a root when nil.
+    @discardableResult
+    mutating func reparent(_ child: UUID, to newParent: UUID?) -> Bool {
+        guard canReparent(child, to: newParent), let i = nodeIndex(child) else { return false }
+        nodes[i].parentID = newParent
+        return true
+    }
+
+    /// Finds a frame of `size` near `preferred` that doesn't overlap any visible node, scanning along `direction`.
+    func freeFrame(near preferred: CGRect, spacing: CGFloat = 60, ignoring: Set<UUID> = [],
+                   direction: LayoutDirection = .down) -> CGRect {
+        let visible = visibleNodeIDs
+        let obstacles = nodes.filter { !ignoring.contains($0.id) && visible.contains($0.id) }.map(\.frame)
+        return Placement.freeFrame(near: preferred, obstacles: obstacles, spacing: spacing, direction: direction)
+    }
+
+    /// Where a new child of `parentID` should go with the default settings.
+    func frameForNewChild(of parentID: UUID, size: CGSize = BrowserNode.defaultSize) -> CGRect {
+        SpawnPlanner(spawn: AppConfig.default.spawn, layout: AppConfig.default.layout)
+            .frame(forChildOf: parentID, size: size, in: self)
+    }
+}
+
+// MARK: - Placement
+
+public enum Placement {
+    /// Moves `preferred` along `direction` until it no longer overlaps an obstacle (with `spacing` around it).
+    public static func freeFrame(near preferred: CGRect, obstacles: [CGRect], spacing: CGFloat,
+                                 direction: LayoutDirection) -> CGRect {
         var candidate = preferred
-        for _ in 0 ..< 200 {
-            let padded = candidate.insetBy(dx: -spacing / 2, dy: -spacing / 2)
+        for _ in 0 ..< 1000 {
+            let padded = candidate.insetBy(dx: -spacing / 2 + 0.01, dy: -spacing / 2 + 0.01)
             guard let hit = obstacles.first(where: { $0.intersects(padded) }) else { return candidate }
-            candidate.origin.y = hit.maxY + spacing
+            switch direction {
+            case .down: candidate.origin.y = hit.maxY + spacing
+            case .up: candidate.origin.y = hit.minY - spacing - candidate.height
+            case .right: candidate.origin.x = hit.maxX + spacing
+            case .left: candidate.origin.x = hit.minX - spacing - candidate.width
+            }
         }
         return candidate
     }
 
-    /// Where a new child of `parentID` should go: to the right of the parent, below existing siblings.
-    func frameForNewChild(of parentID: UUID, size: CGSize = BrowserNode.defaultSize, horizontalGap: CGFloat = 140) -> CGRect {
-        guard let parent = node(parentID) else { return CGRect(origin: .zero, size: size) }
-        let siblings = children(of: parentID)
-        let x = siblings.map(\.frame.minX).min() ?? (parent.frame.maxX + horizontalGap)
-        let y = siblings.last.map { $0.frame.maxY + 60 } ?? parent.frame.minY
-        return freeFrame(near: CGRect(x: x, y: y, width: size.width, height: size.height), ignoring: [parentID])
-    }
-}
-
-// MARK: - Automatic layout
-
-/// A tidy left-to-right tree layout. Each subtree occupies a horizontal band; parents are centered
-/// vertically on their children. Standalone tabs without children are arranged in a grid below.
-public struct TreeLayout: Sendable {
-    public var horizontalGap: CGFloat
-    public var verticalGap: CGFloat
-    public var treeGap: CGFloat
-
-    public init(horizontalGap: CGFloat = 160, verticalGap: CGFloat = 120, treeGap: CGFloat = 220) {
-        self.horizontalGap = horizontalGap
-        self.verticalGap = verticalGap
-        self.treeGap = treeGap
-    }
-
-    /// Computes new frames for the trees rooted at `rootIDs` (all trees when nil).
-    /// Only changed frames are returned. Hidden descendants of collapsed nodes move with their ancestor.
-    public func layout(_ document: CanvasDocument, roots rootIDs: Set<UUID>? = nil) -> [UUID: CGRect] {
-        let byID = Dictionary(document.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var childMap: [UUID: [BrowserNode]] = [:]
-        for node in document.nodes {
-            childMap[node.id] = node.isCollapsed ? [] : document.children(of: node.id)
-        }
-        let allRoots = document.children(of: nil)
-        let roots = rootIDs.map { ids in allRoots.filter { ids.contains($0.id) } } ?? allRoots
-        guard !roots.isEmpty else { return [:] }
-
-        var heights: [UUID: CGFloat] = [:]
-        func subtreeHeight(_ node: BrowserNode) -> CGFloat {
-            if let h = heights[node.id] { return h }
-            let kids = childMap[node.id] ?? []
-            let kidsHeight = kids.map(subtreeHeight).reduce(0, +) + verticalGap * CGFloat(max(kids.count - 1, 0))
-            let h = max(node.frame.height, kidsHeight)
-            heights[node.id] = h
-            return h
-        }
-
-        var result: [UUID: CGRect] = [:]
-        func place(_ node: BrowserNode, x: CGFloat, top: CGFloat) {
-            let h = subtreeHeight(node)
-            result[node.id] = CGRect(x: x, y: top + (h - node.frame.height) / 2, width: node.frame.width, height: node.frame.height)
-            let kids = childMap[node.id] ?? []
-            let kidsHeight = kids.map(subtreeHeight).reduce(0, +) + verticalGap * CGFloat(max(kids.count - 1, 0))
-            var y = top + (h - kidsHeight) / 2
-            for kid in kids {
-                place(kid, x: x + node.frame.width + horizontalGap, top: y)
-                y += subtreeHeight(kid) + verticalGap
-            }
-        }
-
-        let trees = roots.filter { !(childMap[$0.id] ?? []).isEmpty }
-        let singles = roots.filter { (childMap[$0.id] ?? []).isEmpty }
-        // Anchor at the top of the topmost subtree band so repeated layouts are stable.
-        let bandTops = roots.map { $0.frame.minY - (subtreeHeight($0) - $0.frame.height) / 2 }
-        let anchor = CGPoint(x: roots.map(\.frame.minX).min() ?? 0, y: bandTops.min() ?? 0)
-
-        var cursorY = anchor.y
-        for root in trees {
-            place(root, x: anchor.x, top: cursorY)
-            cursorY += subtreeHeight(root) + treeGap
-        }
-
-        if !singles.isEmpty {
-            let columns = max(1, Int(ceil(sqrt(Double(singles.count)))))
-            var rowTop = cursorY
-            for rowStart in stride(from: 0, to: singles.count, by: columns) {
-                let row = singles[rowStart ..< min(rowStart + columns, singles.count)]
-                var x = anchor.x
-                for node in row {
-                    result[node.id] = CGRect(origin: CGPoint(x: x, y: rowTop), size: node.frame.size)
-                    x += node.frame.width + horizontalGap / 2
-                }
-                rowTop += (row.map(\.frame.height).max() ?? 0) + verticalGap
-            }
-        }
-
-        // Hidden descendants of collapsed nodes follow their collapsed ancestor.
-        for (id, frame) in result {
-            guard let node = byID[id], node.isCollapsed else { continue }
-            let delta = frame.origin - node.frame.origin
-            for hidden in document.descendants(of: id) {
-                if let hiddenNode = byID[hidden] {
-                    result[hidden] = hiddenNode.frame.translated(by: delta)
-                }
-            }
-        }
-
-        return result.filter { id, frame in byID[id]?.frame != frame }
+    /// Searches outward from `preferred` in both directions along `axis` and returns the closest free frame.
+    public static func nearestFreeFrame(near preferred: CGRect, obstacles: [CGRect], spacing: CGFloat,
+                                        vertical: Bool) -> CGRect {
+        let forward = freeFrame(near: preferred, obstacles: obstacles, spacing: spacing, direction: vertical ? .down : .right)
+        let backward = freeFrame(near: preferred, obstacles: obstacles, spacing: spacing, direction: vertical ? .up : .left)
+        let forwardDistance = forward.origin.distance(to: preferred.origin)
+        let backwardDistance = backward.origin.distance(to: preferred.origin)
+        return backwardDistance < forwardDistance ? backward : forward
     }
 }

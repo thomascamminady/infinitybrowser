@@ -11,6 +11,14 @@ enum Interaction {
     case rubberBand(start: CGPoint, base: Set<UUID>)
     case drawing(start: CGPoint)
     case erasing
+    /// Dragging out of a tab's ⊕ handle: onto a tab connects it as a child, onto empty canvas opens a new child there.
+    case connecting(source: UUID, start: CGPoint, moved: Bool)
+}
+
+/// Where a connection drag would land.
+enum ConnectionTarget: Equatable {
+    case tab(UUID, valid: Bool)
+    case canvas(CGPoint)
 }
 
 extension CanvasView {
@@ -22,7 +30,11 @@ extension CanvasView {
         guard bounds.contains(p) else { return nil }
         if let editor = textEditor, editor.frame.contains(p) { return super.hitTest(point) }
         if isSpaceHeld || store.tool != .select || interaction.isActive { return self }
-        if handle(at: p) != nil || annotation(at: p, layer: .front) != nil || nodeLabel(at: p) != nil { return self }
+        if connectionHandle(at: p) != nil || handle(at: p) != nil || annotation(at: p, layer: .front) != nil || nodeLabel(at: p) != nil {
+            return self
+        }
+        // Zoomed far out, tabs are objects: clicks select and drag them instead of reaching the page.
+        if tabsAreObjects, node(at: p) != nil { return self }
         return super.hitTest(point) ?? self
     }
 
@@ -35,18 +47,62 @@ extension CanvasView {
         }
     }
 
+    /// Visible tabs, front-most first.
+    var nodeViewsFrontToBack: [NodeView] {
+        nodeLayer.subviews.reversed().compactMap { $0 as? NodeView }.filter { !$0.isHidden }
+    }
+
+    /// The front-most tab whose on-screen frame contains `screenPoint`.
+    func node(at screenPoint: CGPoint) -> UUID? {
+        nodeViewsFrontToBack.first { $0.frame.contains(screenPoint) }?.nodeID
+    }
+
     /// The tab whose floating title label is under `screenPoint`.
     func nodeLabel(at screenPoint: CGPoint) -> UUID? {
-        let visible = store.document.visibleNodeIDs
-        for node in store.document.nodes.reversed() where visible.contains(node.id) {
-            if OverlayView.labelRect(for: store.camera.toScreen(node.frame)).contains(screenPoint) { return node.id }
+        guard config.tabs.showTitles else { return nil }
+        let structure = store.structure
+        for node in store.document.nodes.reversed() where structure.visibleIDs.contains(node.id) {
+            let screen = store.camera.toScreen(displayFrame(node))
+            guard screen.width > 24 else { continue }
+            if overlay.labelRect(for: screen).contains(screenPoint) { return node.id }
         }
         return nil
     }
 
+    /// The group whose title pill is under `screenPoint` (innermost wins).
+    func groupTitle(at screenPoint: CGPoint) -> UUID? {
+        let layout = store.groupLayout
+        for id in layout.ordered.reversed() {
+            guard let world = layout.rects[id], let group = layout.groups[id] else { continue }
+            let screen = store.camera.toScreen(world)
+            guard screen.width > 30 else { continue }
+            if overlay.groupTitleRect(for: screen, title: group.title).insetBy(dx: -2, dy: -2).contains(screenPoint) { return id }
+        }
+        return nil
+    }
+
+    /// The edge (identified by its child tab) under `screenPoint`.
+    func edge(at screenPoint: CGPoint) -> UUID? {
+        let camera = store.camera
+        let structure = store.structure
+        let index = store.document.index
+        var best: (UUID, CGFloat)?
+        for node in store.document.nodes {
+            guard let parentID = node.parentID, structure.visibleIDs.contains(node.id), let parent = index.byID[parentID] else { continue }
+            let from = camera.toScreen(displayFrame(parent)), to = camera.toScreen(displayFrame(node))
+            guard from.union(to).insetBy(dx: -40, dy: -40).contains(screenPoint) else { continue }
+            let route = EdgeRouter.route(from: from, to: to, style: config.edges.style, cornerRadius: config.edges.cornerRadius * camera.zoom)
+            let d = route.distance(to: screenPoint)
+            if d <= 6, d < (best?.1 ?? .infinity) { best = (node.id, d) }
+        }
+        return best?.0
+    }
+
     /// Bounds (screen) of the current selection, if exactly one item is selected.
     var singleSelectionScreenBounds: (UUID, CGRect)? {
-        guard store.selection.count == 1, let id = store.selection.first, let bounds = store.bounds(of: id) else { return nil }
+        guard store.selection.count == 1, let id = store.selection.first else { return nil }
+        if let node = store.node(id) { return (id, store.camera.toScreen(displayFrame(node))) }
+        guard let bounds = store.annotation(id)?.bounds else { return nil }
         return (id, store.camera.toScreen(bounds))
     }
 
@@ -56,6 +112,39 @@ extension CanvasView {
             return handle
         }
         return nil
+    }
+
+    // MARK: Connection handle
+
+    /// The tab showing a ⊕ handle: the hovered one, else the single selected one.
+    var connectionHandleNodeID: UUID? {
+        guard store.tool == .select, !isSpaceHeld else { return nil }
+        if case let .connecting(source, _, _) = interaction { return source }
+        if interaction.isActive { return nil }
+        if let hovered = hoveredNodeID, store.node(hovered) != nil { return hovered }
+        let selected = store.selectedNodeIDs
+        return selected.count == 1 && store.selection.count == 1 ? selected[0] : nil
+    }
+
+    func connectionHandleRect(for id: UUID) -> CGRect? {
+        guard let node = store.node(id), store.structure.visibleIDs.contains(id) else { return nil }
+        let screen = store.camera.toScreen(displayFrame(node))
+        guard screen.width > 40, screen.height > 30 else { return nil }
+        return OverlayView.connectionHandleRect(for: screen, direction: config.layout.direction)
+    }
+
+    func connectionHandle(at screenPoint: CGPoint) -> UUID? {
+        guard let id = connectionHandleNodeID, let rect = connectionHandleRect(for: id) else { return nil }
+        return rect.insetBy(dx: -5, dy: -5).contains(screenPoint) ? id : nil
+    }
+
+    /// Where a connection drag from `source` would land at `screenPoint`.
+    func connectionTarget(from source: UUID, at screenPoint: CGPoint) -> ConnectionTarget {
+        if let target = nodeViewsFrontToBack.first(where: { $0.nodeID != source && $0.frame.contains(screenPoint) })?.nodeID {
+            let valid = store.document.canReparent(target, to: source) && store.node(target)?.parentID != source
+            return .tab(target, valid: valid)
+        }
+        return .canvas(store.camera.toWorld(screenPoint))
     }
 
     // MARK: Mouse
@@ -91,15 +180,27 @@ extension CanvasView {
     private func selectModeMouseDown(_ event: NSEvent, screen: CGPoint, world: CGPoint) {
         let shift = event.modifierFlags.contains(.shift)
 
+        if let source = connectionHandle(at: screen) {
+            interaction = .connecting(source: source, start: screen, moved: false)
+            NSCursor.crosshair.set()
+            overlay.needsDisplay = true
+            return
+        }
+
         if let handle = handle(at: screen), let (id, _) = singleSelectionScreenBounds, let original = store.bounds(of: id) {
+            finishAnimation(of: id)
             interaction = .resizing(id: id, handle: handle, start: world, original: original, before: store.document)
             return
         }
 
-        let hitID = annotation(at: screen, layer: .front)?.id ?? nodeLabel(at: screen) ?? annotation(at: screen, layer: .back)?.id
+        let tabHit = tabsAreObjects ? node(at: screen) : nil
+        let hitID = annotation(at: screen, layer: .front)?.id ?? groupTitle(at: screen) ?? nodeLabel(at: screen) ?? tabHit
+            ?? edge(at: screen) ?? annotation(at: screen, layer: .back)?.id
 
         if event.clickCount == 2 {
-            if let id = hitID, let annotation = store.annotation(id), annotation.kind.isShape || annotation.kind == .text {
+            if let id = hitID, store.groupIndex.byID[id] != nil {
+                store.promptForGroupTitle(id)
+            } else if let id = hitID, let annotation = store.annotation(id), annotation.kind.isShape || annotation.kind == .text {
                 beginEditing(annotationID: id)
             } else if let id = hitID, store.node(id) != nil {
                 store.focusNode(id)
@@ -120,13 +221,23 @@ extension CanvasView {
         } else if !store.selection.contains(id) {
             store.selection = [id]
         }
-        if store.node(id) != nil { store.activeNodeID = id }
-        interaction = .moving(start: world, before: store.document, ids: store.selection)
+        if store.node(id) != nil {
+            store.activeNodeID = id
+            bringToFront(id)
+        }
+        beginMove()
+    }
+
+    private func beginMove() {
+        // A selected group moves with everything in it.
+        let ids = store.expandedSelection
+        for id in ids { finishAnimation(of: id) }
+        interaction = .moving(start: store.camera.toWorld(lastMouseLocation), before: store.document, ids: ids)
     }
 
     /// Entry point for dragging a tab by its header.
     func beginNodeDrag(_ id: UUID, event: NSEvent) {
-        let screen = convert(event.locationInWindow, from: nil)
+        lastMouseLocation = convert(event.locationInWindow, from: nil)
         cancelCameraAnimation()
         if textEditor != nil { endTextEditing() }
         window?.makeFirstResponder(self)
@@ -137,7 +248,7 @@ extension CanvasView {
         }
         store.activeNodeID = id
         bringToFront(id)
-        interaction = .moving(start: store.camera.toWorld(screen), before: store.document, ids: store.selection)
+        beginMove()
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -168,18 +279,22 @@ extension CanvasView {
             updateDraft(start: start, current: world, event: event)
         case .erasing:
             erase(at: screen)
+        case let .connecting(source, start, moved):
+            if !moved, screen.distance(to: start) > 4 { interaction = .connecting(source: source, start: start, moved: true) }
+            overlay.needsDisplay = true
         }
     }
 
     override func mouseUp(with event: NSEvent) {
+        let finished = interaction
+        interaction = .idle
         defer {
-            interaction = .idle
             guides = []
             rubberBand = nil
             overlay.needsDisplay = true
             window?.invalidateCursorRects(for: self)
         }
-        switch interaction {
+        switch finished {
         case let .moving(_, before, _):
             store.commit("Move", from: before)
         case let .resizing(_, _, _, _, before):
@@ -191,14 +306,39 @@ extension CanvasView {
             erasing = []
             if !ids.isEmpty { store.perform("Erase") { $0.annotations.removeAll { ids.contains($0.id) } } }
             setNeedsRedraw()
+        case let .connecting(source, _, moved):
+            finishConnection(from: source, moved: moved, at: convert(event.locationInWindow, from: nil))
         default:
             break
         }
     }
 
+    private func finishConnection(from source: UUID, moved: Bool, at screen: CGPoint) {
+        guard moved else {
+            // A click on ⊕ opens an empty child tab, ready for an address.
+            store.newChildTab(of: source)
+            return
+        }
+        switch connectionTarget(from: source, at: screen) {
+        case let .tab(target, valid):
+            if valid, store.connect(target, to: source) {
+                store.selection = [target]
+                store.activeNodeID = target
+            } else if !valid {
+                NSSound.beep()
+            }
+        case let .canvas(world):
+            let size = store.spawnPlanner.childSize(parent: store.node(source)?.frame ?? .zero, defaultSize: config.tabs.defaultSize)
+            let frame = OverlayView.dropFrame(at: world, size: size, direction: config.layout.direction)
+            if let id = store.openChild(of: source, url: config.browser.newTabURL, focus: .reveal, at: frame) {
+                focusAddressField(of: id)
+            }
+        }
+    }
+
     override func rightMouseDown(with event: NSEvent) {
         let screen = convert(event.locationInWindow, from: nil)
-        let hitID = annotation(at: screen)?.id ?? nodeLabel(at: screen)
+        let hitID = annotation(at: screen)?.id ?? nodeLabel(at: screen) ?? (tabsAreObjects ? node(at: screen) : nil)
         if let id = hitID, !store.selection.contains(id) { store.selection = [id] }
         lastMouseLocation = screen
         super.rightMouseDown(with: event)
@@ -214,9 +354,20 @@ extension CanvasView {
     override func mouseMoved(with event: NSEvent) {
         let screen = convert(event.locationInWindow, from: nil)
         lastMouseLocation = screen
-        guard store.tool == .select, !isSpaceHeld, !interaction.isActive, let superview,
-              hitTest(convert(screen, to: superview)) === self else { return }
-        if let handle = handle(at: screen) {
+        guard store.tool == .select, !isSpaceHeld, !interaction.isActive else {
+            hoveredNodeID = nil
+            return
+        }
+        updateHover(at: screen)
+        // Redraw while near the ⊕ so it can respond to the pointer.
+        if let id = connectionHandleNodeID, let rect = connectionHandleRect(for: id), rect.insetBy(dx: -24, dy: -24).contains(screen) {
+            overlay.needsDisplay = true
+        }
+
+        guard let superview, hitTest(convert(screen, to: superview)) === self else { return }
+        if connectionHandle(at: screen) != nil {
+            NSCursor.pointingHand.set()
+        } else if let handle = handle(at: screen) {
             let position: NSCursor.FrameResizePosition = switch handle {
             case .topLeft: .topLeft
             case .topRight: .topRight
@@ -224,11 +375,22 @@ extension CanvasView {
             case .bottomRight: .bottomRight
             }
             NSCursor.frameResize(position: position, directions: .all).set()
-        } else if nodeLabel(at: screen) != nil || annotation(at: screen) != nil {
+        } else if nodeLabel(at: screen) != nil || annotation(at: screen) != nil || (tabsAreObjects && node(at: screen) != nil) {
             NSCursor.openHand.set()
         } else {
             NSCursor.arrow.set()
         }
+    }
+
+    /// The ⊕ handle belongs to the tab under the pointer, and stays while the pointer travels out to it.
+    private func updateHover(at screen: CGPoint) {
+        if let current = hoveredNodeID, let rect = connectionHandleRect(for: current), let view = nodeViews[current] {
+            let corridor = rect.union(view.frame.intersection(rect.insetBy(dx: -400, dy: -10))).insetBy(dx: -10, dy: -10)
+            let under = node(at: screen)
+            if corridor.contains(screen), under == nil || under == current { return }
+        }
+        let hovered = node(at: screen) ?? nodeLabel(at: screen)
+        if hovered != hoveredNodeID { hoveredNodeID = hovered }
     }
 
     override func resetCursorRects() {
@@ -246,19 +408,20 @@ extension CanvasView {
     private func moveSelection(ids: Set<UUID>, before: CanvasDocument, delta rawDelta: CGPoint, event: NSEvent) {
         var delta = rawDelta
         guides = []
+        let snapping = config.snapping
         let movingBounds = ids.compactMap { before.node($0)?.frame ?? before.annotation($0)?.bounds }.unionRect
         if let movingBounds, !event.modifierFlags.contains(.option) {
             let moved = movingBounds.translated(by: delta)
             if store.snapToGrid {
-                delta.x += Snapping.snapToGrid(moved.minX, grid: CanvasStore.gridSize) - moved.minX
-                delta.y += Snapping.snapToGrid(moved.minY, grid: CanvasStore.gridSize) - moved.minY
-            } else {
+                delta.x += Snapping.snapToGrid(moved.minX, grid: store.gridSize) - moved.minX
+                delta.y += Snapping.snapToGrid(moved.minY, grid: store.gridSize) - moved.minY
+            } else if snapping.smartGuides {
                 let visibleWorld = store.camera.visibleWorldRect(viewSize: bounds.size).insetBy(dx: -400, dy: -400)
-                let visible = before.visibleNodeIDs
+                let visible = store.structure.visibleIDs
                 let candidates = (before.nodes.filter { visible.contains($0.id) && !ids.contains($0.id) }.map(\.frame)
                     + before.annotations.filter { !ids.contains($0.id) }.map(\.bounds))
                     .filter { $0.intersects(visibleWorld) }
-                let snap = Snapping.snap(moved, to: candidates, threshold: 7 / store.camera.zoom)
+                let snap = Snapping.snap(moved, to: candidates, threshold: snapping.threshold / store.camera.zoom)
                 delta = delta + snap.offset
                 guides = snap.guides
             }
@@ -278,7 +441,7 @@ extension CanvasView {
         case .bottomRight: CGPoint(x: original.minX, y: original.minY)
         }
         let isNode = before.node(id) != nil
-        let minimum = isNode ? BrowserNode.minimumSize : CGSize(width: 4, height: 4)
+        let minimum = isNode ? config.tabs.minimumSize : CGSize(width: 4, height: 4)
         var width = max(abs(world.x - anchor.x), minimum.width)
         var height = max(abs(world.y - anchor.y), minimum.height)
         if keepAspect, original.width > 0, original.height > 0 {
@@ -302,14 +465,18 @@ extension CanvasView {
     }
 
     func items(in worldRect: CGRect) -> Set<UUID> {
-        let visible = store.document.visibleNodeIDs
+        let visible = store.structure.visibleIDs
         let nodes = store.document.nodes.filter { visible.contains($0.id) && worldRect.intersects($0.frame) }.map(\.id)
         let annotations = store.document.annotations.filter { $0.intersects(worldRect) }.map(\.id)
         return Set(nodes + annotations)
     }
 
     private func autoscrollIfNeeded(_ screen: CGPoint) {
-        guard case .moving = interaction else { return }
+        guard config.camera.autoscroll else { return }
+        switch interaction {
+        case .moving, .connecting, .resizing: break
+        default: return
+        }
         let margin: CGFloat = 24
         var delta = CGPoint.zero
         if screen.x < margin { delta.x = 8 } else if screen.x > bounds.width - margin { delta.x = -8 }
