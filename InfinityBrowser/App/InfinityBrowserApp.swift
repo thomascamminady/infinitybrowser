@@ -84,6 +84,8 @@ struct AppCommands: Commands {
                 .keyboardShortcut(key("reloadSettings"))
             Button("Show Settings File in Finder") { settings.revealInFinder() }
             Button("Reset Settings to Defaults…") { confirmReset() }
+            Divider()
+            Button("Clear Browsing History…") { store.confirmClearHistory() }
         }
 
         CommandGroup(replacing: .newItem) {

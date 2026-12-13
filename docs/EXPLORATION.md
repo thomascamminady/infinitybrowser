@@ -59,6 +59,17 @@ never hibernated.
 recovery from a damaged file, per-tab session state, and ⇧⌘T for closed subtrees, including the
 group they were in.
 
+**Address bar** (`browser`). Completion is inline, like Safari: it only ever appends to what was
+typed, and the added part is selected, so typing on replaces it and Escape removes it. Without a
+"/" it completes to a host, preferring the one with the most visits summed over its pages
+("wik" → wikipedia.org rather than one article); with a "/" it completes to a whole address.
+Pages are ranked by visits weighted by recency (frecency); open tabs count extra and are offered
+as **Switch to Tab** rather than loaded twice. The list is a separate non-activating panel, so
+typing never leaves the field. Open tabs and history are prepared once per edit, in the
+background, so a keystroke only scans bytes (about 1 ms for an address prefix and 9 ms for
+title words over 5000 pages). History is a plain JSON file that can be turned off; there is no
+history window yet.
+
 **Drawing interop.** Excalidraw's clipboard and file formats were chosen over SVG or images
 because they round-trip. Shapes, text, arrows and frames come back editable, and tabs survive as
 linked cards with their tree.
@@ -68,5 +79,6 @@ linked cards with their tree.
 - Sync a canvas between Macs (iCloud Drive or a folder of your choice).
 - Several canvases (workspaces), each with its own window.
 - Per-group focus mode: read the tabs of a group one after another.
+- A history window: browse and search past visits by day, and reopen them as a tree.
 
 - Share a subtree as a read-only web page.

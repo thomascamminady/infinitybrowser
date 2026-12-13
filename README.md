@@ -48,6 +48,10 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
   found by its text opens with find in page already on the words. ⌘F finds in the current page
   (⌘G / ⇧⌘G or Return / ⇧Return step through the matches, "3 of 39"). The minimap shows the whole
   canvas, with the same edges, colors and groups as the canvas.
+- **An address bar that knows where you've been.** Typing completes to the sites you visit most
+  ("wik" → wikipedia.org, "en.wikipedia.org/wiki/L" → the page) and lists matching open tabs and
+  history by address or title words. ↑↓ pick, Return opens, Escape drops the completion. An open
+  tab offers **Switch to Tab**, which flies there and closes the blank tab you were typing in.
 - **Nothing gets lost.** The canvas autosaves in the background with atomic writes, keeps rolling
   and daily backups (File ▸ Restore from Backup), recovers from a damaged file automatically, restores
   every tab's back/forward history and scroll position, and ⇧⌘T reopens closed tabs together with
@@ -120,6 +124,7 @@ setting and its default, documented inline. Delete anything you don't want to ch
 | Canvas | `~/Library/Containers/io.github.thomascamminady.InfinityBrowser/Data/Library/Application Support/InfinityBrowser/canvas.json` |
 | Backups, tab history | the `Backups` and `Sessions` folders next to it (File ▸ Show Canvas Data in Finder) |
 | Page text for search | `PageText.json` next to it; set `"browser": { "indexPageText": false }` to turn it off and delete it |
+| Browsing history | `History.json` next to it (address, title, visit count, last visit; at most `historyLimit` pages). Infinity Browser ▸ **Clear Browsing History…** empties it and the page text; `"keepHistory": false` stops recording and deletes it |
 
 ## Building and testing
 

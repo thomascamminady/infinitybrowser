@@ -386,10 +386,12 @@ extension NodeView: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         fetchFavicon()
         capturePageText()
-        // Many pages fill in their content after load; look again a little later.
+        if let url = webView.url?.absoluteString { canvas?.store.recordVisit(url: url, title: webView.title ?? "") }
+        // Many pages fill in their content (and title) after load; look again a little later.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self, weak webView] in
             guard let self, let webView, self.webView === webView, !webView.isLoading else { return }
             self.capturePageText()
+            if let url = webView.url?.absoluteString { self.canvas?.store.recordVisit(url: url, title: webView.title ?? "", countVisit: false) }
         }
         canvas?.store.pageDidFinishLoading(nodeID)
         // A woken tab keeps showing its old snapshot until the page is back.

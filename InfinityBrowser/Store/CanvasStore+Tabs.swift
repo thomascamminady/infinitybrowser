@@ -64,6 +64,15 @@ extension CanvasStore {
     }
 
     /// Reveals a tab even if it is hidden inside a collapsed subtree, then focuses it.
+    /// "Switch to Tab" from an address field: like Safari, a blank tab you switch away from closes.
+    func switchToTab(_ id: UUID, from editing: UUID?) {
+        if let editing, editing != id, let node = node(editing), node.url.isEmpty || node.url == "about:blank",
+           !document.hasChildren(editing) {
+            closeNodes([editing])
+        }
+        jumpToTab(id)
+    }
+
     func jumpToTab(_ id: UUID) {
         let collapsedAncestors = document.ancestors(of: id).filter { node($0)?.isCollapsed == true }
         if !collapsedAncestors.isEmpty {

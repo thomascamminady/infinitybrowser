@@ -1,4 +1,5 @@
 import AppKit
+import CanvasCore
 
 /// The toolbar strip at the top of every tab: navigation buttons, the address field, the
 /// collapse toggle and the close button. Dragging its empty area moves the tab.
@@ -17,6 +18,8 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
     let addressField = NSTextField()
     let progressBar = NSView()
     private var isEditingAddress = false
+    /// Set by deleting, so the next change doesn't complete the text again.
+    private var suppressCompletion = false
     var isEditing: Bool { isEditingAddress }
     private var displayedURL = ""
 
@@ -191,6 +194,7 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
     }
 
     func focusAddress() {
+        nodeView?.canvas?.store.prepareAddressSuggestions(editing: nodeView?.nodeID)
         window?.makeFirstResponder(addressField)
         addressField.currentEditor()?.selectAll(nil)
     }
@@ -210,10 +214,46 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
     }
     @objc private func toggleCollapse() { nodeView?.requestToggleCollapse() }
 
-    func controlTextDidBeginEditing(_ obj: Notification) { isEditingAddress = true }
+    func controlTextDidBeginEditing(_ obj: Notification) {
+        isEditingAddress = true
+        nodeView?.canvas?.store.prepareAddressSuggestions(editing: nodeView?.nodeID)
+    }
+
+    /// Typing: update the suggestions and complete the text inline (the added part selected, so
+    /// typing on replaces it).
+    func controlTextDidChange(_ obj: Notification) {
+        guard let store = nodeView?.canvas?.store, let editor = addressField.currentEditor() as? NSTextView else { return }
+        let typed = addressField.stringValue
+        let result = store.addressSuggestions(for: typed, editing: nodeView?.nodeID)
+        AddressSuggestions.shared.show(result.suggestions, below: addressField) { [weak self] in self?.choose($0) }
+        let typedLength = (typed as NSString).length
+        defer { suppressCompletion = false }
+        guard !suppressCompletion, let completion = result.completion,
+              editor.selectedRange() == NSRange(location: typedLength, length: 0) else { return }
+        let completionLength = (completion as NSString).length
+        guard completionLength > typedLength else { return }
+        editor.string = completion
+        editor.setSelectedRange(NSRange(location: typedLength, length: completionLength - typedLength))
+    }
+
+    /// A suggestion was picked: go to the open tab, or load the page here.
+    private func choose(_ suggestion: AddressSuggestion) {
+        AddressSuggestions.shared.hide()
+        guard let nodeView else { return }
+        addressField.stringValue = displayedURL
+        switch suggestion.kind {
+        case let .openTab(id):
+            window?.makeFirstResponder(nodeView.canvas)
+            nodeView.canvas?.store.switchToTab(id, from: nodeView.nodeID)
+        case .history:
+            nodeView.load(input: suggestion.url)
+            window?.makeFirstResponder(nodeView.webView)
+        }
+    }
 
     /// Return loads what was typed; any other way of leaving the field restores the current address.
     func controlTextDidEndEditing(_ obj: Notification) {
+        AddressSuggestions.shared.hide()
         let movement = (obj.userInfo?["NSTextMovement"] as? Int).flatMap(NSTextMovement.init(rawValue:))
         let text = addressField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         isEditingAddress = false
@@ -226,6 +266,33 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        let suggestions = AddressSuggestions.shared
+        switch selector {
+        case #selector(deleteBackward(_:)), #selector(deleteForward(_:)), #selector(deleteWordBackward(_:)),
+             #selector(deleteToBeginningOfLine(_:)), #selector(deleteWordForward(_:)):
+            suppressCompletion = true
+            return false
+        case #selector(moveDown(_:)):
+            return suggestions.isShowing(for: addressField) && suggestions.moveHighlight(by: 1)
+        case #selector(moveUp(_:)):
+            return suggestions.isShowing(for: addressField) && suggestions.moveHighlight(by: -1)
+        case #selector(insertNewline(_:)):
+            if suggestions.isShowing(for: addressField), let item = suggestions.highlightedItem {
+                choose(item)
+                return true
+            }
+            return false
+        case #selector(cancelOperation(_:)) where suggestions.isShowing(for: addressField):
+            // First Escape closes the list and drops the completion; the next one leaves the field.
+            suggestions.hide()
+            let range = textView.selectedRange()
+            if range.length > 0, range.upperBound == (textView.string as NSString).length {
+                textView.replaceCharacters(in: range, with: "")
+            }
+            return true
+        default:
+            break
+        }
         if selector == #selector(cancelOperation(_:)) {
             addressField.stringValue = displayedURL
             isEditingAddress = false

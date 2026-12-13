@@ -22,6 +22,7 @@ struct ShortcutsHelp: View {
                 ("…the other way round", "⇧⌘-click"),
                 ("Connect / spawn", "drag the ⊕ beside a tab"),
                 ("Address bar", menu("openLocation")),
+                ("…pick a suggestion · drop the completion", "↑ ↓ Return · Escape"),
                 ("Focus mode (fill the window)", "\(menu("toggleFocusMode")) · double-click header · pinch"),
                 ("Zoom to tab", menu("focusTab")),
                 ("Walk the tree", "\(canvas("navigateLeft")) \(canvas("navigateRight")) \(canvas("navigateUp")) \(canvas("navigateDown"))"),

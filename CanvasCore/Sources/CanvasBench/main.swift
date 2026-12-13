@@ -48,6 +48,16 @@ for count in [100, 1000, 5000] {
     results.append(measure("decode canvas", tabs: count, iterations: 5) { _ = try! DocumentStorage.decode(data) })
     print("…\(count) tabs done (\(data.count / 1024) KB on disk)")
 }
+var history = BrowsingHistory()
+for i in 0 ..< 5000 {
+    history.record(url: "https://site\(i % 400).example/articles/\(i)", title: "Article number \(i) about trees and graphs",
+                   at: Date(timeIntervalSinceNow: Double(-i) * 60), limit: 10000)
+}
+let openTabs = (0 ..< 300).map { AddressSuggester.OpenTab(id: UUID(), url: "https://tab\($0).example", title: "Tab \($0)") }
+var addressIndex = AddressIndex(openTabs: openTabs, history: history)
+results.append(measure("address index (once per edit)", tabs: 5000) { addressIndex = AddressIndex(openTabs: openTabs, history: history) })
+results.append(measure("address keystroke, words", tabs: 5000) { _ = addressIndex.suggest("article graphs") })
+results.append(measure("address keystroke, prefix", tabs: 5000) { _ = addressIndex.suggest("site12") })
 let template = ConfigTemplate.render()
 results.append(measure("parse config", tabs: 0) { _ = ConfigLoader.load(template) })
 

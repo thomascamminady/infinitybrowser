@@ -165,6 +165,10 @@ public enum ConfigTemplate {
         "browser.allowsBackForwardSwipe": "two-finger swipe for back/forward inside a page",
         "browser.indexPageText": "remember each page's text (stored only on this Mac, next to the canvas) so Find Tab can search it",
         "browser.pageTextLimit": "characters kept per page for searching (1000–200000)",
+        "browser.keepHistory": "remember visited pages (stored only on this Mac, next to the canvas) for address bar suggestions",
+        "browser.historyLimit": "pages remembered (100–100000); the least visited are dropped first",
+        "browser.addressSuggestions": "show open tabs and history under the address field while typing",
+        "browser.inlineCompletion": "complete what you type to an address you've visited (\"wik\" → \"wikipedia.org\")",
 
         "keyboard.tools": "only while the canvas has focus; several keys separated by spaces",
         "keyboard.canvas": "only while the canvas has focus. navigateLeft/Right/Up/Down walk the tree in that direction on screen: towards the parent, a child or a sibling, depending on layout.direction",

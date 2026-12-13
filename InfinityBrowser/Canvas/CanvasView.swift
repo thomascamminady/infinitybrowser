@@ -143,6 +143,7 @@ final class CanvasView: NSView {
     func cameraDidChange() {
         layoutNodeViews()
         positionTextEditor()
+        AddressSuggestions.shared.reposition()
         setNeedsRedraw()
     }
 

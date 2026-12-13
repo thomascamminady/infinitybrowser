@@ -94,7 +94,9 @@ public struct PageTextIndex: Equatable, Sendable {
 
     /// Lowercased, without accents or width differences, precomposed.
     public static func fold(_ string: String) -> String {
-        string.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        // Plain ASCII (most addresses and many titles) only needs lowercasing.
+        if string.utf8.allSatisfy({ $0 < 0x80 }) { return string.lowercased() }
+        return string.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
             .precomposedStringWithCanonicalMapping
     }
 

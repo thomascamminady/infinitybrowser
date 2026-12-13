@@ -491,3 +491,61 @@ func makeStore(config: String? = nil) -> CanvasStore {
         #expect(store.findBar == nil)
     }
 }
+
+@MainActor
+@Suite struct HistoryAndSuggestionTests {
+    @Test func visitedPagesCompleteAndOpenTabsAreOffered() throws {
+        let store = makeStore()
+        let editing = store.addNode(url: "", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        let wiki = store.addNode(url: "https://en.wikipedia.org/wiki/Lemniscate", frame: CGRect(x: 1000, y: 0, width: 800, height: 600))
+        store.updateNodeMetadata(wiki, url: nil, title: "Lemniscate - Wikipedia")
+        store.recordVisit(url: "https://news.ycombinator.com/", title: "Hacker News")
+
+        let news = store.addressSuggestions(for: "new", editing: editing)
+        #expect(news.completion == "news.ycombinator.com")
+        #expect(news.suggestions.first?.kind == .history)
+        let tab = store.addressSuggestions(for: "lemni", editing: editing)
+        #expect(tab.suggestions.first?.kind == .openTab(wiki), "an open tab is offered to switch to")
+        #expect(store.addressSuggestions(for: "lemni", editing: wiki).suggestions.isEmpty, "not the tab being edited")
+
+        store.switchToTab(wiki, from: editing)
+        #expect(store.node(editing) == nil, "a blank tab switched away from closes")
+        let other = store.addNode(url: "", frame: CGRect(x: 0, y: 1000, width: 800, height: 600))
+        store.switchToTab(other, from: wiki)
+        #expect(store.node(wiki) != nil, "a tab with a page stays")
+    }
+
+    @Test func historyIsKeptAcrossLaunchesAndCanBeClearedOrTurnedOff() async throws {
+        let environment = AppEnvironment.testing()
+        let store = CanvasStore(environment: environment)
+        store.document = CanvasDocument()
+        store.startConfig()
+        store.recordVisit(url: "https://a.example/page", title: "Page A")
+        store.saveNow()
+
+        let relaunched = CanvasStore(environment: environment)
+        relaunched.startConfig()
+        for _ in 0 ..< 50 where relaunched.history.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(relaunched.addressSuggestions(for: "a.ex", editing: nil).completion == "a.example")
+
+        relaunched.recordPageText(UUID(), url: "https://a.example", text: "ignored: no such tab")
+        relaunched.clearHistory()
+        #expect(relaunched.history.isEmpty && relaunched.pageText.isEmpty)
+        #expect(relaunched.addressSuggestions(for: "a.ex", editing: nil).completion == nil)
+
+        relaunched.settings.apply(text: #"{ "browser": { "keepHistory": false, "inlineCompletion": false } }"#)
+        relaunched.recordVisit(url: "https://b.example", title: "B")
+        #expect(relaunched.history.isEmpty, "nothing is recorded while history is off")
+    }
+
+    @Test func theIndexIsPreparedInTheBackground() async throws {
+        let store = makeStore()
+        store.recordVisit(url: "https://a.example", title: "A")
+        store.prepareAddressSuggestions(editing: nil)
+        for _ in 0 ..< 50 where store.addressIndexCache == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(store.addressIndexCache?.key == store.addressIndexKey(editing: nil))
+        // A new visit makes it stale, so the next keystroke sees it.
+        store.recordVisit(url: "https://b.example", title: "B")
+        #expect(store.addressSuggestions(for: "b.e", editing: nil).completion == "b.example")
+    }
+}

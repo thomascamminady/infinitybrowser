@@ -233,6 +233,14 @@ public struct AppConfig: Codable, Equatable, Sendable {
         public var indexPageText = true
         /// Characters kept per page for searching.
         public var pageTextLimit = 20000
+        /// Remember visited pages (on this Mac only) for address bar suggestions.
+        public var keepHistory = true
+        /// Pages remembered; the least visited go first.
+        public var historyLimit = 5000
+        /// Show open tabs and history under the address field while typing.
+        public var addressSuggestions = true
+        /// Complete what you type to an address you've been to ("wik" → "wikipedia.org").
+        public var inlineCompletion = true
     }
 
     public struct Keyboard: Codable, Equatable, Sendable {

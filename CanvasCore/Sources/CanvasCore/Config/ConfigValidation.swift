@@ -30,6 +30,7 @@ extension AppConfig {
 
         clampValue(&c.grid.size, 4 ... 400, "grid.size")
         clampValue(&c.browser.pageTextLimit, 1000 ... 200_000, "browser.pageTextLimit")
+        clampValue(&c.browser.historyLimit, 100 ... 100_000, "browser.historyLimit")
         clampValue(&c.grid.minScreenSpacing, 4 ... 200, "grid.minScreenSpacing")
         clampValue(&c.grid.dotSize, 0.5 ... 10, "grid.dotSize")
         checkThemed(c.grid.color, "grid.color")

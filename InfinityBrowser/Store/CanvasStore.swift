@@ -96,6 +96,12 @@ final class CanvasStore {
     @ObservationIgnored var pageTextSave: DispatchWorkItem?
     @ObservationIgnored var pageTextDirty = false
     @ObservationIgnored var lastFindQuery = ""
+    @ObservationIgnored var history = BrowsingHistory()
+    @ObservationIgnored var historySave: DispatchWorkItem?
+    @ObservationIgnored var historyDirty = false
+    @ObservationIgnored var historyVersion = 0
+    /// Open tabs and history prepared for the address field being edited.
+    @ObservationIgnored var addressIndexCache: (key: AddressIndexKey, index: AddressIndex)?
     /// Bumped when drawings (or the config) change.
     @ObservationIgnored private(set) var annotationRevision = 0
     /// Menus read this rather than the document, so they don't rebuild on every change.
@@ -154,6 +160,7 @@ final class CanvasStore {
         let states = tabStates
         DispatchQueue.global(qos: .utility).async { states.prune(keeping: keep) }
         loadPageText()
+        loadHistory()
     }
 
     // MARK: Config
@@ -169,6 +176,7 @@ final class CanvasStore {
     func configDidChange(from old: AppConfig, to new: AppConfig) {
         revision &+= 1
         if !new.browser.indexPageText, !pageText.isEmpty || old.browser.indexPageText { forgetPageText() }
+        if !new.browser.keepHistory, !history.isEmpty || old.browser.keepHistory { forgetHistory() }
         annotationRevision &+= 1
         Theme.apply(new)
         let bindings = KeyBindings(new.keyboard)
@@ -668,6 +676,7 @@ final class CanvasStore {
     func saveNow() {
         canvas?.saveTabStates(for: nil, synchronously: true)
         savePageText(synchronously: true)
+        saveHistory(synchronously: true)
         do {
             try saveQueue.saveAndWait(documentForSaving, to: currentStorage)
         } catch {
