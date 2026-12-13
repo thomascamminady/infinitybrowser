@@ -75,6 +75,8 @@ public enum ConfigTemplate {
         "edges.endpointDots": "small dots where edges meet tabs",
         "edges.highlightSelection": "emphasize the path from the selected tab to its root",
         "edges.cornerRadius": "rounding of elbow edges",
+        "edges.spreadEnds": "edges sharing a side of a tab fan out along it, so they don't overlap where they leave it",
+        "edges.followLayoutDirection": "connect along layout.direction whenever a child lies that way (a column of children isn't wired through its siblings)",
 
         "layout.mode": #""tree" | "mindmap" (children on both sides) | "radial" (rings around the root)"#,
         "layout.direction": #""right" | "down" | "left" | "up" (tree mode)"#,

@@ -20,6 +20,8 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
   `window.open()`, or *Open Link in New Window*) and the page opens as a **child tab** next to its
   parent, connected by an edge. Drag the **⊕** handle beside a tab to open a new child exactly
   where you drop it, or drop it on another tab to connect the two. Your browsing becomes a visible tree.
+  Edges leaving the same side of a tab fan out in order so they don't overlap or cross, follow the
+  layout direction, and with `"style": "elbow"` share one trunk like an org chart.
 - **Focus mode.** Double-click a tab's header, press **⇧⌘\\**, or keep pinching out on a tab that
   fills the window: the page fills the window at 100%, like a tab in Safari, with a slim bar in the
   title bar showing its parents and children. Nothing on the canvas gets in the way while you read.

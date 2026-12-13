@@ -87,6 +87,7 @@ final class CanvasStore {
     @ObservationIgnored private(set) var revision = 0
     @ObservationIgnored var groupIndexCache: GroupIndex?
     @ObservationIgnored var groupLayoutCache: (revision: Int, layout: GroupLayout)?
+    @ObservationIgnored var edgeRoutesCache: (revision: Int, routes: [UUID: EdgeRoute])?
     /// Bumped when drawings (or the config) change.
     @ObservationIgnored private(set) var annotationRevision = 0
     /// Menus read this rather than the document, so they don't rebuild on every change.

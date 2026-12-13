@@ -36,13 +36,10 @@ for count in [100, 1000, 5000] {
             _ = TreeLayout(mode: mode).layout(index)
         })
     }
-    results.append(measure("route all edges", tabs: count) {
-        for (parent, children) in index.childIDs {
-            for child in children {
-                _ = EdgeRouter.route(from: index.byID[parent]!.frame, to: index.byID[child]!.frame, style: .curved)
-            }
-        }
+    let requests = [EdgeRequest](index.childIDs.flatMap { parent, children in
+        children.map { EdgeRequest(child: $0, parent: parent, from: index.byID[parent]!.frame, to: index.byID[$0]!.frame) }
     })
+    results.append(measure("route all edges", tabs: count) { _ = EdgeRouter.routes(requests, style: .curved, preferring: .horizontal) })
     results.append(measure("tree colors", tabs: count) { _ = TreeColoring.colors(for: index, palette: AppConfig.default.edges.treePalette) })
     let planner = SpawnPlanner(spawn: AppConfig.default.spawn, layout: AppConfig.default.layout)
     results.append(measure("spawn placement", tabs: count) { _ = planner.frame(forChildOf: doc.nodes[0].id, size: BrowserNode.defaultSize, in: doc) })

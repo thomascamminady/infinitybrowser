@@ -21,6 +21,11 @@ public struct Camera: Codable, Equatable, Sendable {
     public func toScreen(_ point: CGPoint) -> CGPoint { (point - origin) * zoom }
     public func toWorld(_ point: CGPoint) -> CGPoint { point / zoom + origin }
 
+    /// World → screen as an affine transform (for drawing world-space paths).
+    public var transform: CGAffineTransform {
+        CGAffineTransform(scaleX: zoom, y: zoom).translatedBy(x: -origin.x, y: -origin.y)
+    }
+
     public func toScreen(_ rect: CGRect) -> CGRect {
         CGRect(origin: toScreen(rect.origin), size: rect.size * zoom)
     }

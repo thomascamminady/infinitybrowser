@@ -66,7 +66,7 @@ public struct SpawnPlanner: Sendable {
 
     /// Where a child appears from when it animates in: a small rect at the parent's exit point.
     public func origin(forChildFrame child: CGRect, parent: CGRect) -> CGRect {
-        let (side, _) = EdgeRouter.sides(from: parent, to: child)
+        let (side, _) = EdgeRouter.sides(from: parent, to: child, preferring: layout.direction.edgeAxis)
         let point = side.midpoint(of: parent)
         let s = CGSize(width: child.width * 0.15, height: child.height * 0.15)
         return CGRect(x: point.x - s.width / 2, y: point.y - s.height / 2, width: s.width, height: s.height)

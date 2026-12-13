@@ -274,24 +274,20 @@ final class MinimapNSView: NSView {
             // The same routes, colors, dots and arrowheads as on the canvas, scaled down (with a
             // minimum width so they stay visible).
             let edges = store.config.edges
-            let index = doc.index
             let scale = projection.scale
             let width = min(max(edges.width * scale, 1), 2.5)
-            let radius = edges.cornerRadius * scale
             let dot = min(max(width * 1.2, 1.1), 2.2)
+            let transform = CGAffineTransform(scaleX: scale, y: scale).translatedBy(x: -projection.world.minX, y: -projection.world.minY)
             var paths: [String: CGMutablePath] = [:]
             var ends: [String: [CGPoint]] = [:]
             var arrows: [String: [(CGPoint, CGPoint)]] = [:]
-            for node in doc.nodes {
-                guard let parentID = node.parentID, structure.visibleIDs.contains(node.id), let parent = index.byID[parentID] else { continue }
-                let route = EdgeRouter.route(from: frame(of: parent, in: projection), to: frame(of: node, in: projection),
-                                             style: edges.style, cornerRadius: radius)
-                let key = settings.colorByTree ? structure.colors[node.id] ?? "" : ""
+            for (child, route) in store.edgeRoutes {
+                let key = settings.colorByTree ? structure.colors[child] ?? "" : ""
                 let path = paths[key] ?? CGMutablePath()
-                path.addRoute(route)
+                path.addRoute(route, transform: transform)
                 paths[key] = path
-                if edges.endpointDots { ends[key, default: []] += [route.start, route.end] }
-                if edges.arrowheads { arrows[key, default: []].append((route.end, route.endDirection)) }
+                if edges.endpointDots { ends[key, default: []] += [projection.toMinimap(route.start), projection.toMinimap(route.end)] }
+                if edges.arrowheads { arrows[key, default: []].append((projection.toMinimap(route.end), route.endDirection)) }
             }
             ctx.saveGState()
             ctx.setLineWidth(width)

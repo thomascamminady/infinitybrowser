@@ -117,26 +117,122 @@ public struct EdgeRoute: Equatable, Sendable {
     }
 }
 
+/// The direction edges prefer: along the tree's layout direction.
+public enum EdgeAxis: Sendable { case horizontal, vertical }
+
+public extension LayoutDirection {
+    var edgeAxis: EdgeAxis { self == .right || self == .left ? .horizontal : .vertical }
+}
+
+/// One parent → child connection to route.
+public struct EdgeRequest: Sendable {
+    public var child: UUID
+    public var parent: UUID
+    public var from: CGRect
+    public var to: CGRect
+
+    public init(child: UUID, parent: UUID, from: CGRect, to: CGRect) {
+        self.child = child
+        self.parent = parent
+        self.from = from
+        self.to = to
+    }
+}
+
 public enum EdgeRouter {
-    /// Which sides to connect: the pair facing each other across the largest gap.
-    public static func sides(from parent: CGRect, to child: CGRect) -> (start: Side, end: Side) {
+    /// Which sides to connect. With a preferred axis (the tree's layout direction), a child that
+    /// lies past the parent along that axis is always connected along it, so a column of children
+    /// is never wired up through the bottom of the parent and behind the siblings above it.
+    /// Otherwise: the pair of sides facing each other across the largest gap.
+    public static func sides(from parent: CGRect, to child: CGRect, preferring axis: EdgeAxis? = nil) -> (start: Side, end: Side) {
         let right = child.minX - parent.maxX
         let left = parent.minX - child.maxX
         let down = child.minY - parent.maxY
         let up = parent.minY - child.maxY
         let horizontalGap = max(right, left)
         let verticalGap = max(down, up)
-        if horizontalGap >= verticalGap {
+        let horizontal: Bool = switch axis {
+        case .horizontal: horizontalGap > 0 || horizontalGap >= verticalGap
+        case .vertical: !(verticalGap > 0 || verticalGap >= horizontalGap)
+        case nil: horizontalGap >= verticalGap
+        }
+        if horizontal {
             return right >= left ? (.right, .left) : (.left, .right)
         }
         return down >= up ? (.bottom, .top) : (.top, .bottom)
     }
 
+    /// A single edge between the facing sides' midpoints.
     public static func route(from parent: CGRect, to child: CGRect, style: EdgeStyle,
-                             cornerRadius: CGFloat = 24) -> EdgeRoute {
-        let (startSide, endSide) = sides(from: parent, to: child)
-        let start = startSide.midpoint(of: parent)
-        let end = endSide.midpoint(of: child)
+                             cornerRadius: CGFloat = 24, preferring axis: EdgeAxis? = nil) -> EdgeRoute {
+        let (startSide, endSide) = sides(from: parent, to: child, preferring: axis)
+        return route(start: startSide.midpoint(of: parent), startSide: startSide, end: endSide.midpoint(of: child),
+                     endSide: endSide, style: style, cornerRadius: cornerRadius)
+    }
+
+    /// Routes all edges together, keyed by child. Edges that share a side of a tab fan out along
+    /// it, ordered by where they go, so they neither start at one point nor cross on the way out
+    /// (`spread`). Elbow edges from one side share a trunk instead, like an org chart.
+    public static func routes(_ edges: [EdgeRequest], style: EdgeStyle, cornerRadius: CGFloat = 24,
+                              spread: Bool = true, preferring axis: EdgeAxis? = nil) -> [UUID: EdgeRoute] {
+        struct Port: Hashable { let node: UUID; let side: Side }
+        struct End { let edge: Int; let isStart: Bool; let key: CGFloat }
+        var sides: [(start: Side, end: Side)] = []
+        sides.reserveCapacity(edges.count)
+        var starts: [CGPoint] = [], ends: [CGPoint] = []
+        var ports: [Port: [End]] = [:]
+        for (i, e) in edges.enumerated() {
+            let s = Self.sides(from: e.from, to: e.to, preferring: axis)
+            sides.append(s)
+            let a = s.start.midpoint(of: e.from), b = s.end.midpoint(of: e.to)
+            starts.append(a)
+            ends.append(b)
+            ports[Port(node: e.parent, side: s.start), default: []].append(End(edge: i, isStart: true, key: s.start.isHorizontal ? b.y : b.x))
+            ports[Port(node: e.child, side: s.end), default: []].append(End(edge: i, isStart: false, key: s.end.isHorizontal ? a.y : a.x))
+        }
+
+        var trunk: [Int: CGFloat] = [:]
+        if style == .elbow {
+            // One trunk per side, halfway to the nearest child on that side.
+            for (port, list) in ports {
+                let outgoing = list.filter(\.isStart)
+                guard outgoing.count > 1 else { continue }
+                let start = starts[outgoing[0].edge]
+                let horizontal = port.side.isHorizontal
+                let nearest = outgoing.map { abs(horizontal ? ends[$0.edge].x - start.x : ends[$0.edge].y - start.y) }.min() ?? 0
+                let position = (horizontal ? start.x : start.y) + (horizontal ? port.side.normal.x : port.side.normal.y) * nearest / 2
+                for end in outgoing { trunk[end.edge] = position }
+            }
+        } else if spread {
+            for (port, list) in ports where list.count > 1 {
+                let sorted = list.sorted { ($0.key, $0.edge) < ($1.key, $1.edge) }
+                let first = sorted[0]
+                let rect = first.isStart ? edges[first.edge].from : edges[first.edge].to
+                let length = port.side.isHorizontal ? rect.height : rect.width
+                let n = CGFloat(sorted.count)
+                let span = length * min(0.6, 0.15 * (n - 1))
+                let middle = port.side.midpoint(of: rect)
+                for (k, end) in sorted.enumerated() {
+                    let offset = -span / 2 + span * CGFloat(k) / (n - 1)
+                    let point = port.side.isHorizontal ? CGPoint(x: middle.x, y: middle.y + offset) : CGPoint(x: middle.x + offset, y: middle.y)
+                    if end.isStart { starts[end.edge] = point } else { ends[end.edge] = point }
+                }
+            }
+        }
+
+        var result: [UUID: EdgeRoute] = [:]
+        result.reserveCapacity(edges.count)
+        for (i, e) in edges.enumerated() {
+            result[e.child] = route(start: starts[i], startSide: sides[i].start, end: ends[i], endSide: sides[i].end,
+                                    style: style, cornerRadius: cornerRadius, trunk: trunk[i])
+        }
+        return result
+    }
+
+    /// An edge between two given points on given sides. `trunk` is where an elbow turns (an x for
+    /// horizontal sides, a y for vertical ones); by default halfway.
+    public static func route(start: CGPoint, startSide: Side, end: CGPoint, endSide: Side, style: EdgeStyle,
+                             cornerRadius: CGFloat = 24, trunk: CGFloat? = nil) -> EdgeRoute {
         var elements: [PathElement] = [.move(start)]
 
         switch style {
@@ -153,8 +249,8 @@ public enum EdgeRouter {
 
         case .elbow:
             if startSide.isHorizontal {
-                let midX = (start.x + end.x) / 2
-                let r = max(0, min(cornerRadius, abs(end.y - start.y) / 2, abs(midX - start.x)))
+                let midX = trunk ?? (start.x + end.x) / 2
+                let r = max(0, min(cornerRadius, abs(end.y - start.y) / 2, abs(midX - start.x), abs(end.x - midX)))
                 if r < 0.5 || abs(end.y - start.y) < 1 {
                     elements += [.line(CGPoint(x: midX, y: start.y)), .line(CGPoint(x: midX, y: end.y)), .line(end)]
                 } else {
@@ -170,8 +266,8 @@ public enum EdgeRouter {
                     ]
                 }
             } else {
-                let midY = (start.y + end.y) / 2
-                let r = max(0, min(cornerRadius, abs(end.x - start.x) / 2, abs(midY - start.y)))
+                let midY = trunk ?? (start.y + end.y) / 2
+                let r = max(0, min(cornerRadius, abs(end.x - start.x) / 2, abs(midY - start.y), abs(end.y - midY)))
                 if r < 0.5 || abs(end.x - start.x) < 1 {
                     elements += [.line(CGPoint(x: start.x, y: midY)), .line(CGPoint(x: end.x, y: midY)), .line(end)]
                 } else {

@@ -89,6 +89,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
         /// Emphasize the path from the selected tab to its root and its children.
         public var highlightSelection = true
         public var cornerRadius: CGFloat = 24
+        /// Edges sharing a side of a tab fan out along it instead of starting at one point.
+        public var spreadEnds = true
+        /// Connect along `layout.direction` whenever a child lies that way.
+        public var followLayoutDirection = true
     }
 
     public struct Layout: Codable, Equatable, Sendable {

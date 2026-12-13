@@ -371,7 +371,8 @@ final class OverlayView: NSView {
                 ctx.strokePath()
                 ctx.setLineDash(phase: 0, lengths: [])
             }
-            let route = EdgeRouter.route(from: sourceScreen, to: targetRect, style: edges.style, cornerRadius: edges.cornerRadius * camera.zoom)
+            let route = EdgeRouter.route(from: sourceScreen, to: targetRect, style: edges.style, cornerRadius: edges.cornerRadius * camera.zoom,
+                                         preferring: canvas.store.edgeAxis)
             let path = CGMutablePath()
             path.addRoute(route)
             ctx.setStrokeColor(color.cgColor)

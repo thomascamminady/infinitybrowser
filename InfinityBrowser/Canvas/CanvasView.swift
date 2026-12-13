@@ -435,30 +435,27 @@ final class CanvasView: NSView {
     private func drawEdges(_ ctx: CGContext, camera: Camera, in rect: CGRect) {
         let edges = config.edges
         let structure = store.structure
-        let doc = store.document
-        var frames: [UUID: CGRect] = [:]
-        frames.reserveCapacity(doc.nodes.count)
-        for node in doc.nodes where structure.visibleIDs.contains(node.id) { frames[node.id] = camera.toScreen(displayFrame(node)) }
+        let routes = store.edgeRoutes
         let highlighted = highlightedEdges()
         let width = max(edges.width * camera.zoom, edges.minScreenWidth)
-        let radius = edges.cornerRadius * camera.zoom
         let dot = clamp(width * 1.6, 2.5, 5)
-        let cull = rect.insetBy(dx: -width - dot - 12, dy: -width - dot - 12)
+        let pad = (width + dot + 12) / camera.zoom
+        let cull = camera.toWorld(rect).insetBy(dx: -pad, dy: -pad)
+        let toScreen = camera.transform
 
-        // Batched by color: one path per tree color, one for the highlighted path.
+        // Batched by color: one path per tree color, one for the highlighted path. Routes are in
+        // world space and shared with the minimap; the camera transform maps them onto the screen.
         var paths: [String: CGMutablePath] = [:]
         var ends: [String: [CGPoint]] = [:]
         var arrows: [String: [(CGPoint, CGPoint)]] = [:]
-        for node in doc.nodes {
-            guard let parent = node.parentID, let to = frames[node.id], let from = frames[parent] else { continue }
-            guard from.union(to).insetBy(dx: -radius - 40, dy: -radius - 40).intersects(cull) else { continue }
-            let route = EdgeRouter.route(from: from, to: to, style: edges.style, cornerRadius: radius)
-            let key = highlighted.contains(node.id) ? "!" : (edges.colorByTree ? structure.colors[node.id] ?? "" : "")
+        for (child, route) in routes {
+            guard route.bounds.intersects(cull) else { continue }
+            let key = highlighted.contains(child) ? "!" : (edges.colorByTree ? structure.colors[child] ?? "" : "")
             let path = paths[key] ?? CGMutablePath()
-            path.addRoute(route)
+            path.addRoute(route, transform: toScreen)
             paths[key] = path
-            if edges.endpointDots { ends[key, default: []] += [route.start, route.end] }
-            if edges.arrowheads { arrows[key, default: []].append((route.end, route.endDirection)) }
+            if edges.endpointDots { ends[key, default: []] += [camera.toScreen(route.start), camera.toScreen(route.end)] }
+            if edges.arrowheads { arrows[key, default: []].append((camera.toScreen(route.end), route.endDirection)) }
         }
 
         ctx.saveGState()
@@ -795,13 +792,13 @@ enum Easing {
 }
 
 extension CGMutablePath {
-    func addRoute(_ route: EdgeRoute) {
+    func addRoute(_ route: EdgeRoute, transform: CGAffineTransform = .identity) {
         for element in route.elements {
             switch element {
-            case let .move(p): move(to: p)
-            case let .line(p): addLine(to: p)
-            case let .quad(p, c): addQuadCurve(to: p, control: c)
-            case let .curve(p, c1, c2): addCurve(to: p, control1: c1, control2: c2)
+            case let .move(p): move(to: p, transform: transform)
+            case let .line(p): addLine(to: p, transform: transform)
+            case let .quad(p, c): addQuadCurve(to: p, control: c, transform: transform)
+            case let .curve(p, c1, c2): addCurve(to: p, control1: c1, control2: c2, transform: transform)
             }
         }
     }

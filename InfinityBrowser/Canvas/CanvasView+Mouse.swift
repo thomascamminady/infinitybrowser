@@ -84,16 +84,13 @@ extension CanvasView {
     /// The edge (identified by its child tab) under `screenPoint`.
     func edge(at screenPoint: CGPoint) -> UUID? {
         let camera = store.camera
-        let structure = store.structure
-        let index = store.document.index
+        let world = camera.toWorld(screenPoint)
+        let tolerance = 6 / camera.zoom
         var best: (UUID, CGFloat)?
-        for node in store.document.nodes {
-            guard let parentID = node.parentID, structure.visibleIDs.contains(node.id), let parent = index.byID[parentID] else { continue }
-            let from = camera.toScreen(displayFrame(parent)), to = camera.toScreen(displayFrame(node))
-            guard from.union(to).insetBy(dx: -40, dy: -40).contains(screenPoint) else { continue }
-            let route = EdgeRouter.route(from: from, to: to, style: config.edges.style, cornerRadius: config.edges.cornerRadius * camera.zoom)
-            let d = route.distance(to: screenPoint)
-            if d <= 6, d < (best?.1 ?? .infinity) { best = (node.id, d) }
+        for (child, route) in store.edgeRoutes {
+            guard route.bounds.insetBy(dx: -tolerance, dy: -tolerance).contains(world) else { continue }
+            let d = route.distance(to: world)
+            if d <= tolerance, d < (best?.1 ?? .infinity) { best = (child, d) }
         }
         return best?.0
     }

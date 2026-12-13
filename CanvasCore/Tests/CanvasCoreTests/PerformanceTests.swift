@@ -30,13 +30,10 @@ import Testing
 
     @Test func routingTwoThousandEdges() {
         let index = TreeIndex(Self.large)
-        let ms = medianMilliseconds {
-            for (parent, children) in index.childIDs {
-                for child in children {
-                    _ = EdgeRouter.route(from: index.byID[parent]!.frame, to: index.byID[child]!.frame, style: .curved)
-                }
-            }
-        }
+        let requests = [EdgeRequest](index.childIDs.flatMap { parent, children in
+            children.map { EdgeRequest(child: $0, parent: parent, from: index.byID[parent]!.frame, to: index.byID[$0]!.frame) }
+        })
+        let ms = medianMilliseconds { _ = EdgeRouter.routes(requests, style: .curved, preferring: .horizontal) }
         #expect(ms < 100, "\(ms) ms")
     }
 

@@ -43,6 +43,86 @@ import Testing
         }
     }
 
+    @Test func childrenPastTheParentConnectAlongTheLayoutAxis() {
+        // Further below than to the right: by gap alone this would leave through the bottom.
+        let child = CGRect(x: 300, y: 400, width: 100, height: 80)
+        #expect(EdgeRouter.sides(from: parent, to: child) == (.bottom, .top))
+        #expect(EdgeRouter.sides(from: parent, to: child, preferring: .horizontal) == (.right, .left))
+        let right = CGRect(x: 400, y: 0, width: 100, height: 80)
+        #expect(EdgeRouter.sides(from: parent, to: right, preferring: .vertical) == (.right, .left))
+        // A child straight below has no horizontal gap, so it still connects vertically.
+        let below = CGRect(x: 0, y: 300, width: 100, height: 80)
+        #expect(EdgeRouter.sides(from: parent, to: below, preferring: .horizontal) == (.bottom, .top))
+    }
+
+    /// A tall parent with a column of children to its right, like a page whose links were opened one by one.
+    private func column(style: EdgeStyle, spread: Bool = true) -> (routes: [UUID: EdgeRoute], children: [UUID], parent: CGRect) {
+        let tall = CGRect(x: 0, y: 0, width: 400, height: 600)
+        let children = (0 ..< 4).map { _ in UUID() }
+        let parentID = UUID()
+        let requests = children.enumerated().map { i, id in
+            EdgeRequest(child: id, parent: parentID, from: tall, to: CGRect(x: 700, y: CGFloat(i) * 500 - 200, width: 400, height: 400))
+        }
+        return (EdgeRouter.routes(requests.shuffled(), style: style, spread: spread, preferring: .horizontal), children, tall)
+    }
+
+    @Test(arguments: [EdgeStyle.curved, .straight])
+    func edgesSharingASideFanOutInOrder(style: EdgeStyle) {
+        let (routes, children, tall) = column(style: style)
+        let starts = children.map { routes[$0]!.start }
+        #expect(starts.allSatisfy { $0.x == tall.maxX && tall.minY < $0.y && $0.y < tall.maxY })
+        #expect(starts.map(\.y) == starts.map(\.y).sorted(), "the top port goes to the top child")
+        #expect(Set(starts.map(\.y)).count == children.count, "no two edges leave from one point")
+        #expect(children.allSatisfy { routes[$0]!.startSide == .right && routes[$0]!.endSide == .left })
+    }
+
+    @Test(arguments: [EdgeStyle.curved, .straight])
+    func fannedOutEdgesDoNotCross(style: EdgeStyle) {
+        let (routes, children, _) = column(style: style)
+        let lines = children.map { routes[$0]!.flattened(segments: 32) }
+        for i in lines.indices {
+            for j in lines.indices where j > i {
+                #expect(!Self.polylinesCross(lines[i], lines[j]), "edges \(i) and \(j) cross")
+            }
+        }
+    }
+
+    @Test func withoutSpreadingEdgesStartAtTheMidpoint() {
+        let (routes, children, tall) = column(style: .curved, spread: false)
+        #expect(children.allSatisfy { routes[$0]!.start == CGPoint(x: tall.maxX, y: tall.midY) })
+    }
+
+    @Test func elbowsFromOneSideShareATrunk() {
+        let (routes, children, tall) = column(style: .elbow)
+        let trunks = children.map { id in
+            let points = routes[id]!.flattened()
+            // The first turn: where the route leaves the start row.
+            return points.first { abs($0.y - tall.midY) > 0.5 }!.x
+        }
+        #expect(children.allSatisfy { routes[$0]!.start == CGPoint(x: tall.maxX, y: tall.midY) })
+        #expect(trunks.allSatisfy { abs($0 - trunks[0]) < 1 }, "\(trunks)")
+        #expect(trunks[0] > tall.maxX && trunks[0] < 700)
+    }
+
+    @Test func aLoneEdgeMatchesTheSingleRoute() {
+        let child = CGRect(x: 400, y: 300, width: 100, height: 80)
+        let id = UUID()
+        let routes = EdgeRouter.routes([EdgeRequest(child: id, parent: UUID(), from: parent, to: child)], style: .curved)
+        #expect(routes[id] == EdgeRouter.route(from: parent, to: child, style: .curved))
+    }
+
+    static func polylinesCross(_ a: [CGPoint], _ b: [CGPoint]) -> Bool {
+        func orientation(_ p: CGPoint, _ q: CGPoint, _ r: CGPoint) -> CGFloat { (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x) }
+        for (p1, p2) in zip(a, a.dropFirst()) {
+            for (q1, q2) in zip(b, b.dropFirst()) {
+                let d1 = orientation(q1, q2, p1), d2 = orientation(q1, q2, p2)
+                let d3 = orientation(p1, p2, q1), d4 = orientation(p1, p2, q2)
+                if d1 * d2 < 0, d3 * d4 < 0 { return true }
+            }
+        }
+        return false
+    }
+
     @Test func treeColorsAreStable() {
         let id = UUID()
         let palette = ["#111111", "#222222", "#333333"]
