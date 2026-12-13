@@ -134,7 +134,7 @@ func makeStore(config: String? = nil) -> CanvasStore {
         let tab = store.addNode(url: "https://example.com", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
         store.setLabel([tab], to: "  Read later ")
         #expect(store.node(tab)?.label == "Read later")
-        #expect(store.searchTabs("later").map(\.id) == [tab])
+        #expect(store.searchTabs("later").map(\.node.id) == [tab])
         store.setLabel([tab], to: "")
         #expect(store.node(tab)?.label == nil)
     }
@@ -158,7 +158,7 @@ func makeStore(config: String? = nil) -> CanvasStore {
         #expect(store.node(child)?.frame.minX == before.minX + 10)
         #expect(store.node(other)?.frame.minX == 2000)
         // The group is searchable by its title and undo removes it.
-        #expect(store.searchTabs("group").contains { $0.id == child })
+        #expect(store.searchTabs("group").contains { $0.node.id == child })
         store.ungroupSelection()
         #expect(store.document.groups.isEmpty)
     }
@@ -422,5 +422,72 @@ func makeStore(config: String? = nil) -> CanvasStore {
         store.activeNodeID = nil
         store.enterFocusMode()
         #expect(store.focusModeTabID == big)
+    }
+}
+
+@MainActor
+@Suite struct FindAndPageTextTests {
+    @Test func tabsAreFoundByWhatTheirPageSays() throws {
+        let store = makeStore()
+        let wiki = store.addNode(url: "https://en.wikipedia.org/wiki/Lemniscate", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        let news = store.addNode(url: "https://news.example", frame: CGRect(x: 1000, y: 0, width: 800, height: 600))
+        store.updateNodeMetadata(wiki, url: nil, title: "Lemniscate - Wikipedia")
+        store.recordPageText(news, url: "https://news.example", text: "Today:\n  a new lemniscate-shaped bridge opens.")
+        let results = store.searchTabs("lemniscate")
+        #expect(results.map(\.node.id) == [wiki, news], "title matches first, then page text")
+        let snippet = try #require(results[1].match.snippet)
+        #expect(snippet.text.contains("lemniscate-shaped bridge"))
+
+        // Opening a page-text result shows the tab with find in page already searching for the word.
+        store.openSearchResult(results[1].match)
+        #expect(store.findBar?.tabID == news)
+        #expect(store.findBar?.query == "lemniscate")
+        store.closeFindBar()
+        #expect(store.findBar == nil)
+    }
+
+    @Test func pageTextIsKeptAcrossLaunchesAndCanBeTurnedOff() async throws {
+        let environment = AppEnvironment.testing()
+        let store = CanvasStore(environment: environment)
+        store.document = CanvasDocument()
+        store.startConfig()
+        let tab = store.addNode(url: "https://a.example", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        store.recordPageText(tab, url: "https://a.example", text: "The quick brown fox")
+        store.saveNow()
+
+        let relaunched = CanvasStore(environment: environment)
+        relaunched.startConfig()
+        for _ in 0 ..< 50 where relaunched.pageText.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(relaunched.searchTabs("brown fox").map(\.node.id) == [tab])
+
+        // Turning it off forgets what was kept, and nothing new is recorded.
+        relaunched.settings.apply(text: #"{ "browser": { "indexPageText": false } }"#)
+        #expect(relaunched.pageText.isEmpty)
+        relaunched.recordPageText(tab, url: "https://a.example", text: "Something else")
+        #expect(relaunched.pageText.isEmpty)
+        #expect(relaunched.searchTabs("brown").isEmpty)
+    }
+
+    @Test func findRemembersTheLastQueryAndNeedsATab() throws {
+        let store = makeStore()
+        store.showFindBar()
+        #expect(store.findBar == nil, "nothing to search in")
+        let tab = store.addNode(url: "https://a.example", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        store.selection = [tab]
+        store.showFindBar()
+        #expect(store.findBar?.tabID == tab)
+        store.findBar?.query = "needle"
+        store.find()
+        store.closeFindBar()
+        store.findNext(backwards: false)
+        #expect(store.findBar?.query == "needle", "Find Next with the bar closed searches for the last query again")
+        // ⌘F while open keeps the bar and asks for the cursor back.
+        let request = try #require(store.findBar?.focusRequest)
+        store.showFindBar()
+        #expect(store.findBar?.focusRequest == request + 1)
+        // Closing the tab closes find.
+        store.closeNodes([tab])
+        store.find()
+        #expect(store.findBar == nil)
     }
 }

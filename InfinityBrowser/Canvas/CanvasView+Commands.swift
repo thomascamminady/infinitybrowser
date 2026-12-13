@@ -16,6 +16,18 @@ extension CanvasView {
     // MARK: Keyboard
 
     override func keyDown(with event: NSEvent) {
+        // While Find Tab or the help sheet is up, keys meant for it can arrive here for a moment
+        // before its field has focus: they must not switch tools or delete things.
+        if store.showingSwitcher || store.showingHelp, event.modifierFlags.intersection([.command, .control]).isEmpty {
+            if event.keyCode == 53 { // escape closes it
+                store.showingSwitcher = false
+                store.showingHelp = false
+            } else if store.showingSwitcher, let text = event.characters, !text.isEmpty,
+                      text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) && $0.value < 0xF700 }) {
+                store.switcherTypeAhead += text // handed to Find Tab's field
+            }
+            return
+        }
         if event.keyCode == 49, event.modifierFlags.intersection([.command, .option, .control]).isEmpty { // space: temporary hand tool
             if !event.isARepeat {
                 isSpaceHeld = true

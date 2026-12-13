@@ -43,8 +43,11 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
 - **Arrange things.** Smart alignment guides while dragging (hold ⌥ to disable), snap-to-grid,
   align & distribute, and **Tidy Up**: an animated automatic layout (tree, mind map or radial,
   in any direction). Optionally re-layout the tree every time a child opens.
-- **Find anything.** ⌘K searches titles, addresses, labels and group names and flies the camera
-  there. The minimap shows the whole canvas, with the same edges, colors and groups as the canvas.
+- **Find anything.** ⌘K searches titles, addresses, labels, group names and the text of every
+  page (sleeping tabs included), shows where the words appear, and flies the camera there. A tab
+  found by its text opens with find in page already on the words. ⌘F finds in the current page
+  (⌘G / ⇧⌘G or Return / ⇧Return step through the matches, "3 of 39"). The minimap shows the whole
+  canvas, with the same edges, colors and groups as the canvas.
 - **Nothing gets lost.** The canvas autosaves in the background with atomic writes, keeps rolling
   and daily backups (File ▸ Restore from Backup), recovers from a damaged file automatically, restores
   every tab's back/forward history and scroll position, and ⇧⌘T reopens closed tabs together with
@@ -76,8 +79,9 @@ Press **?** in the app for the full cheat sheet. Every shortcut can be changed i
 | **Focus mode** | ⇧⌘\\ · double-click header · pinch | Fit all / selection | ⇧1 · ⇧2 |
 | Zoom to tab | ⌘↩ | Tidy up | ⌥⌘L |
 | Address bar | ⌘L | Grid / snap | G · ⇧⌘' |
-| Find tab | ⌘K | Minimap | ⇧⌘M |
-| Label tab | ⌥⌘N | Group / ungroup | ⌘G · ⇧⌘G |
+| Find tab (titles and page text) | ⌘K | Minimap | ⇧⌘M |
+| Find in page · next · previous | ⌘F · ⌘G · ⇧⌘G | | |
+| Label tab | ⌥⌘N | Group / ungroup | ⌘G · ⇧⌘G (when not finding) |
 | Reopen closed tab | ⇧⌘T | Copy as Excalidraw | ⇧⌘C |
 
 | Drawing | | Editing | |
@@ -115,6 +119,7 @@ setting and its default, documented inline. Delete anything you don't want to ch
 | Config | `~/.config/infinitybrowser/config.json` |
 | Canvas | `~/Library/Containers/io.github.thomascamminady.InfinityBrowser/Data/Library/Application Support/InfinityBrowser/canvas.json` |
 | Backups, tab history | the `Backups` and `Sessions` folders next to it (File ▸ Show Canvas Data in Finder) |
+| Page text for search | `PageText.json` next to it; set `"browser": { "indexPageText": false }` to turn it off and delete it |
 
 ## Building and testing
 

@@ -163,6 +163,8 @@ public enum ConfigTemplate {
         "browser.javaScriptEnabled": "",
         "browser.revealDownloads": "show finished downloads in Finder",
         "browser.allowsBackForwardSwipe": "two-finger swipe for back/forward inside a page",
+        "browser.indexPageText": "remember each page's text (stored only on this Mac, next to the canvas) so Find Tab can search it",
+        "browser.pageTextLimit": "characters kept per page for searching (1000–200000)",
 
         "keyboard.tools": "only while the canvas has focus; several keys separated by spaces",
         "keyboard.canvas": "only while the canvas has focus. navigateLeft/Right/Up/Down walk the tree in that direction on screen: towards the parent, a child or a sibling, depending on layout.direction",

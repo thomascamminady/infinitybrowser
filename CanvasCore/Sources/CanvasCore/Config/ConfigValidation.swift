@@ -29,6 +29,7 @@ extension AppConfig {
         clampValue(&c.appearance.floatingPanelCornerRadius, 0 ... 40, "appearance.floatingPanelCornerRadius")
 
         clampValue(&c.grid.size, 4 ... 400, "grid.size")
+        clampValue(&c.browser.pageTextLimit, 1000 ... 200_000, "browser.pageTextLimit")
         clampValue(&c.grid.minScreenSpacing, 4 ... 200, "grid.minScreenSpacing")
         clampValue(&c.grid.dotSize, 0.5 ... 10, "grid.dotSize")
         checkThemed(c.grid.color, "grid.color")
@@ -120,7 +121,15 @@ extension AppConfig {
             }
         }
         let menuStrokes = c.keyboard.menu.compactMap { name, value in KeyStroke.list(value).first.map { ($0, name) } }
-        let duplicates = Dictionary(grouping: menuStrokes, by: \.0).filter { $0.value.count > 1 }
+        // Find Next / Previous may share a key with Group / Ungroup: they only take it while the
+        // find bar is open (⌘G groups otherwise).
+        let findCommands: Set<String> = ["findNext", "findPrevious"], sharesWithFind: Set<String> = ["group", "ungroup"]
+        let duplicates = Dictionary(grouping: menuStrokes, by: \.0).filter { entry in
+            let names = entry.value.map(\.1)
+            let finds = names.filter(findCommands.contains), others = names.filter { !findCommands.contains($0) }
+            let allowed = finds.count == 1 && others.count == 1 && sharesWithFind.contains(others[0])
+            return names.count > 1 && !allowed
+        }
         for (stroke, entries) in duplicates.sorted(by: { $0.key.description < $1.key.description }) {
             issues.append(ConfigIssue(severity: .warning,
                                       message: "\(stroke) is bound to several menu commands: \(entries.map(\.1).sorted().joined(separator: ", "))"))

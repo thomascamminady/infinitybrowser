@@ -37,17 +37,29 @@ extension CanvasStore {
     }
 
     /// Tabs whose title or address matches `query`, for the quick switcher.
-    func searchTabs(_ query: String) -> [BrowserNode] {
+    /// Tabs matching every word of `query` in their title, address, label or group names first,
+    /// then tabs whose page text matches, with a snippet. Visible tabs in tree order, then hidden ones.
+    func searchTabs(_ query: String) -> [(node: BrowserNode, match: TabSearch.Match)] {
         let visible = structure.visibleIDs
         let tabs = tabsInTreeOrder + document.nodes.filter { !visible.contains($0.id) }
-        let terms = query.lowercased().split(separator: " ")
-        guard !terms.isEmpty else { return tabs }
         let groups = groupIndex
-        return tabs.filter { node in
-            // Labels and the names of the groups a tab is in count too.
+        let candidates = tabs.map { node in
             let groupTitles = groups.ancestors(of: node.id).compactMap { groups.byID[$0]?.title }
-            let haystack = ([node.title, node.url, node.label ?? ""] + groupTitles).joined(separator: " ").lowercased()
-            return terms.allSatisfy { haystack.contains($0) }
+            return TabSearch.Candidate(id: node.id, metadata: ([node.title, node.url, node.label ?? ""] + groupTitles).joined(separator: " "))
+        }
+        let byID = Dictionary(tabs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let text = config.browser.indexPageText ? pageText : nil
+        return TabSearch.search(candidates, query: query, pageText: text).compactMap { match in
+            byID[match.id].map { ($0, match) }
+        }
+    }
+
+    /// Opens a Find Tab result; a tab found by its page text also opens find in page for the words.
+    func openSearchResult(_ match: TabSearch.Match) {
+        jumpToTab(match.id)
+        if let term = match.pageTerms.max(by: { $0.count < $1.count }) {
+            findBar = nil
+            showFindBar(query: term)
         }
     }
 

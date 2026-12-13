@@ -95,6 +95,7 @@ final class NodeView: NSView {
               window?.firstResponder !== webView, !header.isEditing
         else { return }
         hibernating = true
+        capturePageText()
         webView.requestMediaPlaybackState { [weak self] state in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -314,6 +315,22 @@ final class NodeView: NSView {
                                          title: url.isEmpty && title.isEmpty ? "New Tab" : title)
     }
 
+    /// Hands the page's visible text to the store, for Find Tab. Runs in an isolated world, so the
+    /// page's own scripts can't interfere.
+    func capturePageText() {
+        guard let store = canvas?.store, store.config.browser.indexPageText,
+              let url = webView.url, ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") else { return }
+        let id = nodeID
+        let address = url.absoluteString
+        webView.callAsyncJavaScript("const b = document.body; return b ? b.innerText.slice(0, limit) : '';",
+                                    arguments: ["limit": store.config.browser.pageTextLimit * 2], in: nil, in: .defaultClient) { [weak store] result in
+            MainActor.assumeIsolated {
+                guard case let .success(value) = result, let text = value as? String else { return }
+                store?.recordPageText(id, url: address, text: text)
+            }
+        }
+    }
+
     private func fetchFavicon() {
         let script = """
         (() => {
@@ -368,6 +385,13 @@ extension NodeView: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         fetchFavicon()
+        capturePageText()
+        // Many pages fill in their content after load; look again a little later.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self, weak webView] in
+            guard let self, let webView, self.webView === webView, !webView.isLoading else { return }
+            self.capturePageText()
+        }
+        canvas?.store.pageDidFinishLoading(nodeID)
         // A woken tab keeps showing its old snapshot until the page is back.
         if !wantsSnapshot, snapshotView != nil {
             snapshotView?.removeFromSuperview()

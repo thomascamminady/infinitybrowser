@@ -49,6 +49,10 @@ final class CanvasStore {
     var showMinimap = true
     var showingHelp = false
     var showingSwitcher = false
+    /// Keys typed into Find Tab before its field had focus.
+    var switcherTypeAhead = ""
+    /// Find in page: open while set.
+    var findBar: FindBarState?
     var viewSize: CGSize = .zero
     /// The tab the user last interacted with; target of navigation commands.
     var activeNodeID: UUID? {
@@ -88,6 +92,10 @@ final class CanvasStore {
     @ObservationIgnored var groupIndexCache: GroupIndex?
     @ObservationIgnored var groupLayoutCache: (revision: Int, layout: GroupLayout)?
     @ObservationIgnored var edgeRoutesCache: (revision: Int, routes: [UUID: EdgeRoute])?
+    @ObservationIgnored var pageText = PageTextIndex()
+    @ObservationIgnored var pageTextSave: DispatchWorkItem?
+    @ObservationIgnored var pageTextDirty = false
+    @ObservationIgnored var lastFindQuery = ""
     /// Bumped when drawings (or the config) change.
     @ObservationIgnored private(set) var annotationRevision = 0
     /// Menus read this rather than the document, so they don't rebuild on every change.
@@ -145,6 +153,7 @@ final class CanvasStore {
         let keep = Set(loaded.nodes.map(\.id) + loaded.closedTabs.flatMap { $0.nodes.map(\.id) })
         let states = tabStates
         DispatchQueue.global(qos: .utility).async { states.prune(keeping: keep) }
+        loadPageText()
     }
 
     // MARK: Config
@@ -159,6 +168,7 @@ final class CanvasStore {
 
     func configDidChange(from old: AppConfig, to new: AppConfig) {
         revision &+= 1
+        if !new.browser.indexPageText, !pageText.isEmpty || old.browser.indexPageText { forgetPageText() }
         annotationRevision &+= 1
         Theme.apply(new)
         let bindings = KeyBindings(new.keyboard)
@@ -657,6 +667,7 @@ final class CanvasStore {
     /// Saves synchronously (on quit), including every open tab's history.
     func saveNow() {
         canvas?.saveTabStates(for: nil, synchronously: true)
+        savePageText(synchronously: true)
         do {
             try saveQueue.saveAndWait(documentForSaving, to: currentStorage)
         } catch {
@@ -667,6 +678,12 @@ final class CanvasStore {
     func writeTabState(_ data: Data, for id: UUID, synchronously: Bool = false) {
         saveQueue.writeTabState(data, for: id, store: tabStates, synchronously: synchronously)
     }
+
+    func writeFile(_ data: Data, to url: URL, synchronously: Bool) {
+        saveQueue.write(data, to: url, synchronously: synchronously)
+    }
+
+    func removeFile(_ url: URL) { saveQueue.remove(url) }
 
     /// Storage with the current backup settings.
     private var currentStorage: DocumentStorage {
@@ -892,6 +909,18 @@ final class SaveQueue: Sendable {
 
     func saveAndWait(_ document: CanvasDocument, to storage: DocumentStorage) throws {
         try queue.sync { _ = try storage.save(document) }
+    }
+
+    func write(_ data: Data, to url: URL, synchronously: Bool) {
+        let work = {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: [.atomic])
+        }
+        if synchronously { queue.sync(execute: work) } else { queue.async(execute: work) }
+    }
+
+    func remove(_ url: URL) {
+        queue.async { try? FileManager.default.removeItem(at: url) }
     }
 
     func writeTabState(_ data: Data, for id: UUID, store: TabStateStore, synchronously: Bool) {

@@ -54,6 +54,17 @@ struct AppCommands: Commands {
 
     private func key(_ name: String) -> KeyboardShortcut? { store.keyBindings.shortcut(name) }
 
+    /// A shortcut shared with Find Next / Find Previous (⌘G is also Group) finds while the find bar
+    /// is open and does its other job otherwise.
+    private func key(_ name: String, finding: Bool) -> KeyboardShortcut? {
+        guard let shortcut = key(name) else { return nil }
+        let findKeys = [key("findNext"), key("findPrevious")].compactMap(\.self)
+        let others = ["group", "ungroup"].compactMap(key)
+        let shared = finding ? others.contains(shortcut) : findKeys.contains(shortcut)
+        guard shared else { return shortcut }
+        return (store.findBar != nil) == finding ? shortcut : nil
+    }
+
     var body: some Commands {
         CommandGroup(replacing: .appInfo) {
             Button("About Infinity Browser") {
@@ -115,6 +126,17 @@ struct AppCommands: Commands {
             Button("Show Canvas Data in Finder") { store.revealDataFolder() }
         }
 
+        CommandGroup(replacing: .textEditing) {
+            Menu("Find") {
+                Button("Find…") { store.showFindBar() }
+                    .keyboardShortcut(key("findInPage"))
+                Button("Find Next") { store.findNext(backwards: false) }
+                    .keyboardShortcut(key("findNext", finding: true))
+                Button("Find Previous") { store.findNext(backwards: true) }
+                    .keyboardShortcut(key("findPrevious", finding: true))
+            }
+        }
+
         CommandGroup(after: .pasteboard) {
             Button("Duplicate") { store.duplicateSelection() }
                 .keyboardShortcut(key("duplicate"))
@@ -167,9 +189,9 @@ struct AppCommands: Commands {
                 .keyboardShortcut(key("tidyUp"))
             Divider()
             Button("Group") { store.groupSelection() }
-                .keyboardShortcut(key("group"))
+                .keyboardShortcut(key("group", finding: false))
             Button("Ungroup") { store.ungroupSelection() }
-                .keyboardShortcut(key("ungroup"))
+                .keyboardShortcut(key("ungroup", finding: false))
             Divider()
             Menu("Arrange As") {
                 Button("Tree, Left to Right") { store.tidyUp(mode: .tree, direction: .right) }

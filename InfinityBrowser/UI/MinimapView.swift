@@ -412,6 +412,7 @@ struct TabSwitcher: View {
     @Binding var isPresented: Bool
     @State private var query = ""
     @State private var highlighted = 0
+    @State private var selection: TextSelection?
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -424,7 +425,7 @@ struct TabSwitcher: View {
             VStack(spacing: 0) {
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Find a tab…", text: $query)
+                    TextField("Find a tab by title, address or page text…", text: $query, selection: $selection)
                         .textFieldStyle(.plain)
                         .font(.system(size: 17))
                         .focused($focused)
@@ -439,8 +440,9 @@ struct TabSwitcher: View {
 
                 ScrollView {
                     VStack(spacing: 2) {
-                        ForEach(Array(results.enumerated()), id: \.element.id) { index, node in
-                            Button { store.jumpToTab(node.id); isPresented = false } label: {
+                        ForEach(Array(results.enumerated()), id: \.element.node.id) { index, result in
+                            let node = result.node
+                            Button { store.openSearchResult(result.match); isPresented = false } label: {
                                 HStack(spacing: 10) {
                                     Image(systemName: node.parentID == nil ? "square.on.square" : "arrow.turn.down.right")
                                         .foregroundStyle(.secondary)
@@ -459,6 +461,13 @@ struct TabSwitcher: View {
                                         }
                                         Text(node.url.isEmpty ? "New Tab" : node.url)
                                             .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                                        if let snippet = result.match.snippet {
+                                            Text(Self.highlighted(snippet))
+                                                .font(.system(size: 11.5))
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(2)
+                                                .padding(.top, 2)
+                                        }
                                     }
                                     Spacer()
                                 }
@@ -480,13 +489,37 @@ struct TabSwitcher: View {
             .glassEffect(.regular, in: .rect(cornerRadius: 16))
             .padding(.top, 90)
         }
-        .onAppear { focused = true; highlighted = 0 }
+        .onAppear { focused = true; highlighted = 0; takeTypeAhead() }
         .onChange(of: query) { highlighted = 0 }
+        .onChange(of: store.switcherTypeAhead) { takeTypeAhead() }
+        // Focusing the field selects its text; keep typed-ahead text and type after it instead.
+        .onChange(of: focused) { if focused { selection = TextSelection(insertionPoint: query.endIndex) } }
+        .onDisappear { store.switcherTypeAhead = "" }
     }
 
-    private func open(_ results: [BrowserNode]) {
+    private func takeTypeAhead() {
+        guard !store.switcherTypeAhead.isEmpty else { return }
+        query += store.switcherTypeAhead
+        store.switcherTypeAhead = ""
+        selection = TextSelection(insertionPoint: query.endIndex)
+        focused = true
+    }
+
+    private func open(_ results: [(node: BrowserNode, match: TabSearch.Match)]) {
         guard results.indices.contains(highlighted) else { return }
-        store.jumpToTab(results[highlighted].id)
+        store.openSearchResult(results[highlighted].match)
         isPresented = false
+    }
+
+    /// The snippet with the matched words in bold.
+    static func highlighted(_ snippet: TabSearch.Snippet) -> AttributedString {
+        var text = AttributedString(snippet.text)
+        let characters = text.characters
+        guard snippet.match.lowerBound >= 0, snippet.match.upperBound <= characters.count else { return text }
+        let start = characters.index(characters.startIndex, offsetBy: snippet.match.lowerBound)
+        let end = characters.index(start, offsetBy: snippet.match.count)
+        text[start ..< end].font = .system(size: 11.5, weight: .semibold)
+        text[start ..< end].foregroundColor = .primary
+        return text
     }
 }

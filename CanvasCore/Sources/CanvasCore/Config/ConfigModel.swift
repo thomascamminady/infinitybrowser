@@ -229,6 +229,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
         public var javaScriptEnabled = true
         public var revealDownloads = true
         public var allowsBackForwardSwipe = true
+        /// Remember the text of each page (on this Mac only) so Find Tab can search it.
+        public var indexPageText = true
+        /// Characters kept per page for searching.
+        public var pageTextLimit = 20000
     }
 
     public struct Keyboard: Codable, Equatable, Sendable {
@@ -261,6 +265,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
             "openSettings": "cmd+,", "reloadSettings": "cmd+shift+,",
             "group": "cmd+g", "ungroup": "cmd+shift+g", "labelTab": "cmd+opt+n",
             "copyAsExcalidraw": "cmd+shift+c", "exportExcalidraw": "", "toggleFocusMode": "cmd+shift+\\",
+            "findInPage": "cmd+f", "findNext": "cmd+g", "findPrevious": "cmd+shift+g",
         ]
     }
 

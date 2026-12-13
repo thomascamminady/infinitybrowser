@@ -68,5 +68,5 @@ linked cards with their tree.
 - Sync a canvas between Macs (iCloud Drive or a folder of your choice).
 - Several canvases (workspaces), each with its own window.
 - Per-group focus mode: read the tabs of a group one after another.
-- Search inside page text across all tabs.
+
 - Share a subtree as a read-only web page.

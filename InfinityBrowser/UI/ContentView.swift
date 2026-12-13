@@ -38,6 +38,14 @@ struct ContentView: View {
                 canvasChrome.transition(.opacity)
             }
 
+            if store.findBar != nil {
+                FindBar(store: store)
+                    .padding(.top, findBarTop)
+                    .padding(.trailing, isFocused ? 14 : 0)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isFocused ? .topTrailing : .top)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
             if store.showingHelp {
                 ShortcutsHelp(store: store, isPresented: $store.showingHelp)
             }
@@ -47,8 +55,15 @@ struct ContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.18), value: isFocused)
+        .animation(.snappy(duration: 0.2), value: store.findBar != nil)
         .ignoresSafeArea()
         .background(Color(nsColor: Theme.canvasBackground))
+    }
+
+    /// Below the toolbar on the canvas; below the tab's own toolbar in focus mode.
+    private var findBarTop: CGFloat {
+        if isFocused { return store.focusBarHeight + store.config.tabs.headerHeight + 8 }
+        return appearance.showToolbar ? 66 : 14
     }
 
     private var canvasChrome: some View {
