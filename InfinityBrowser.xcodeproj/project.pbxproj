@@ -1,0 +1,480 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		055F07E0FA22F45C1AB1EBAE /* StylePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40A90D70F105F27685F812D6 /* StylePanel.swift */; };
+		1265B8BB5E4004F2EA29F9F6 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4CA0654C2360BEA274691A40 /* Assets.xcassets */; };
+		2B50613CE73FA4B34C88F724 /* CanvasCore in Frameworks */ = {isa = PBXBuildFile; productRef = 531ECA7FF4C67CA3FADE55FB /* CanvasCore */; };
+		56DA8A8471799407E3C62931 /* NodeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE7C02E53FB18419574DEF89 /* NodeView.swift */; };
+		68014169BBE060F07D040E36 /* InfinityBrowserApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA312F6AC70BC82A9E8183F5 /* InfinityBrowserApp.swift */; };
+		7021DDFB0BAF0C12FD49616F /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B1B144D14B9457ED449D89D /* ContentView.swift */; };
+		754A1698C8C5928DD4FCC3AC /* CanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300381A1E7074F7629646AAD /* CanvasView.swift */; };
+		78C977643812021ABC6E7E05 /* CanvasStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 289B07F1AF495EE38AC2CDC0 /* CanvasStore.swift */; };
+		7A9A693A4C847CDAD0CF3D56 /* MinimapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1051AB6C0A55F7ADA9B02841 /* MinimapView.swift */; };
+		979CEEBFA8B97D2A802155C8 /* CanvasStore+Tabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3ADF84B761C0FF1EA35AD67 /* CanvasStore+Tabs.swift */; };
+		9EE4D7B220071C5AEE9E2017 /* ShortcutsHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B16F095F20E1E1CF4A2E53B3 /* ShortcutsHelp.swift */; };
+		ACEF7BDBE382982CDFDE840B /* CanvasStore+Arrange.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9A627AB7759BC46658AD3AF /* CanvasStore+Arrange.swift */; };
+		BD35B87E9A73DBBCC1D865EC /* AnnotationRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F7CAA962A4FC863B35A723C /* AnnotationRenderer.swift */; };
+		BD3FB5AB5385D5338B2CA347 /* NodeHeaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30779F0D7E88C371128C2DAD /* NodeHeaderView.swift */; };
+		BFBBD42D92C674C6208D6659 /* WebSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3FB98EA0F27189D1EB8E6755 /* WebSupport.swift */; };
+		C2A973A3557771C5189C1C9C /* CanvasView+Commands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BD3B8B706EFFFCD15D14666 /* CanvasView+Commands.swift */; };
+		CAD5636E15E22D93C24E1285 /* ToolbarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6168839F49B856EBD8AD5AED /* ToolbarView.swift */; };
+		D26B0233FA1AAC86D9A8CF31 /* InlineTextEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1F4A23CDF76E345DDF77EA5 /* InlineTextEditor.swift */; };
+		DB159EBDEB11C7B3C5F0400B /* OverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6C37B7C211A4A1569D79703 /* OverlayView.swift */; };
+		ED6FE27226897A85D5255AF2 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D6BCDF97C0F5693F90CD28E /* Theme.swift */; };
+		F24BB4732FA45CDD143BC2EF /* Tool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 112DE150DA6DF8DECBB8BA08 /* Tool.swift */; };
+		F6216AAC6F760E86F3E8FC90 /* CanvasView+Mouse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12BD5008011D075A0AC5C77B /* CanvasView+Mouse.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0B1B144D14B9457ED449D89D /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		1051AB6C0A55F7ADA9B02841 /* MinimapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MinimapView.swift; sourceTree = "<group>"; };
+		112DE150DA6DF8DECBB8BA08 /* Tool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tool.swift; sourceTree = "<group>"; };
+		12BD5008011D075A0AC5C77B /* CanvasView+Mouse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CanvasView+Mouse.swift"; sourceTree = "<group>"; };
+		289B07F1AF495EE38AC2CDC0 /* CanvasStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasStore.swift; sourceTree = "<group>"; };
+		300381A1E7074F7629646AAD /* CanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasView.swift; sourceTree = "<group>"; };
+		30779F0D7E88C371128C2DAD /* NodeHeaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeHeaderView.swift; sourceTree = "<group>"; };
+		3FB98EA0F27189D1EB8E6755 /* WebSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSupport.swift; sourceTree = "<group>"; };
+		40A90D70F105F27685F812D6 /* StylePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StylePanel.swift; sourceTree = "<group>"; };
+		4CA0654C2360BEA274691A40 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		6168839F49B856EBD8AD5AED /* ToolbarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolbarView.swift; sourceTree = "<group>"; };
+		6FFB6825FF0E8D632F2FBDD9 /* InfinityBrowser.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = InfinityBrowser.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		8D6BCDF97C0F5693F90CD28E /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		9BD3B8B706EFFFCD15D14666 /* CanvasView+Commands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CanvasView+Commands.swift"; sourceTree = "<group>"; };
+		9BD8DDF1258DE820E1F3F266 /* CanvasCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = CanvasCore; path = CanvasCore; sourceTree = SOURCE_ROOT; };
+		9F7CAA962A4FC863B35A723C /* AnnotationRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationRenderer.swift; sourceTree = "<group>"; };
+		B16F095F20E1E1CF4A2E53B3 /* ShortcutsHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutsHelp.swift; sourceTree = "<group>"; };
+		B1F4A23CDF76E345DDF77EA5 /* InlineTextEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineTextEditor.swift; sourceTree = "<group>"; };
+		B2BE2DDF22430A16DE3C5E80 /* InfinityBrowser.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = InfinityBrowser.entitlements; sourceTree = "<group>"; };
+		B3ADF84B761C0FF1EA35AD67 /* CanvasStore+Tabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CanvasStore+Tabs.swift"; sourceTree = "<group>"; };
+		BE7C02E53FB18419574DEF89 /* NodeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeView.swift; sourceTree = "<group>"; };
+		C9A627AB7759BC46658AD3AF /* CanvasStore+Arrange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CanvasStore+Arrange.swift"; sourceTree = "<group>"; };
+		DA312F6AC70BC82A9E8183F5 /* InfinityBrowserApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InfinityBrowserApp.swift; sourceTree = "<group>"; };
+		F296A47ADF89AD770A70AE0E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		F6C37B7C211A4A1569D79703 /* OverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		E8806530F4CEB4B06CD18BF6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2B50613CE73FA4B34C88F724 /* CanvasCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0914DF584B9DA523C578901D /* Canvas */ = {
+			isa = PBXGroup;
+			children = (
+				9F7CAA962A4FC863B35A723C /* AnnotationRenderer.swift */,
+				300381A1E7074F7629646AAD /* CanvasView.swift */,
+				9BD3B8B706EFFFCD15D14666 /* CanvasView+Commands.swift */,
+				12BD5008011D075A0AC5C77B /* CanvasView+Mouse.swift */,
+				B1F4A23CDF76E345DDF77EA5 /* InlineTextEditor.swift */,
+				30779F0D7E88C371128C2DAD /* NodeHeaderView.swift */,
+				BE7C02E53FB18419574DEF89 /* NodeView.swift */,
+				F6C37B7C211A4A1569D79703 /* OverlayView.swift */,
+				3FB98EA0F27189D1EB8E6755 /* WebSupport.swift */,
+			);
+			path = Canvas;
+			sourceTree = "<group>";
+		};
+		13A87D73415AC0D4CB4E490F /* App */ = {
+			isa = PBXGroup;
+			children = (
+				B2BE2DDF22430A16DE3C5E80 /* InfinityBrowser.entitlements */,
+				DA312F6AC70BC82A9E8183F5 /* InfinityBrowserApp.swift */,
+				F296A47ADF89AD770A70AE0E /* Info.plist */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		2BBD79D06D460B8E026B84DA /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				0B1B144D14B9457ED449D89D /* ContentView.swift */,
+				1051AB6C0A55F7ADA9B02841 /* MinimapView.swift */,
+				B16F095F20E1E1CF4A2E53B3 /* ShortcutsHelp.swift */,
+				40A90D70F105F27685F812D6 /* StylePanel.swift */,
+				8D6BCDF97C0F5693F90CD28E /* Theme.swift */,
+				6168839F49B856EBD8AD5AED /* ToolbarView.swift */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
+		36FCAD17142BAEF8EBDB5D63 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				6FFB6825FF0E8D632F2FBDD9 /* InfinityBrowser.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		43306C1D0AFE2AE32D718A33 /* Store */ = {
+			isa = PBXGroup;
+			children = (
+				289B07F1AF495EE38AC2CDC0 /* CanvasStore.swift */,
+				C9A627AB7759BC46658AD3AF /* CanvasStore+Arrange.swift */,
+				B3ADF84B761C0FF1EA35AD67 /* CanvasStore+Tabs.swift */,
+				112DE150DA6DF8DECBB8BA08 /* Tool.swift */,
+			);
+			path = Store;
+			sourceTree = "<group>";
+		};
+		5CBFA89DCCA8208AB08756CB /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				4CA0654C2360BEA274691A40 /* Assets.xcassets */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		76187148590CCE624DC1711C /* InfinityBrowser */ = {
+			isa = PBXGroup;
+			children = (
+				13A87D73415AC0D4CB4E490F /* App */,
+				0914DF584B9DA523C578901D /* Canvas */,
+				5CBFA89DCCA8208AB08756CB /* Resources */,
+				43306C1D0AFE2AE32D718A33 /* Store */,
+				2BBD79D06D460B8E026B84DA /* UI */,
+			);
+			path = InfinityBrowser;
+			sourceTree = "<group>";
+		};
+		796C4E67CD698B96E92C3510 = {
+			isa = PBXGroup;
+			children = (
+				76187148590CCE624DC1711C /* InfinityBrowser */,
+				F1B53E1787E928AC4F730872 /* Packages */,
+				36FCAD17142BAEF8EBDB5D63 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		F1B53E1787E928AC4F730872 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				9BD8DDF1258DE820E1F3F266 /* CanvasCore */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		916FB53BB0C848BC01AE714B /* InfinityBrowser */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FD6750ACB00919E0A81A9050 /* Build configuration list for PBXNativeTarget "InfinityBrowser" */;
+			buildPhases = (
+				90E830F0809A13646147AB03 /* Sources */,
+				34786991EA7C0E34BE924B81 /* Resources */,
+				E8806530F4CEB4B06CD18BF6 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = InfinityBrowser;
+			packageProductDependencies = (
+				531ECA7FF4C67CA3FADE55FB /* CanvasCore */,
+			);
+			productName = InfinityBrowser;
+			productReference = 6FFB6825FF0E8D632F2FBDD9 /* InfinityBrowser.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		F5EBF27769C7B54A78602710 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					916FB53BB0C848BC01AE714B = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Manual;
+					};
+				};
+			};
+			buildConfigurationList = 941A8A2C2A86E1D02D6FDBE0 /* Build configuration list for PBXProject "InfinityBrowser" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 796C4E67CD698B96E92C3510;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				87B03E573054E31F7187791C /* XCLocalSwiftPackageReference "CanvasCore" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 36FCAD17142BAEF8EBDB5D63 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				916FB53BB0C848BC01AE714B /* InfinityBrowser */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		34786991EA7C0E34BE924B81 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1265B8BB5E4004F2EA29F9F6 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		90E830F0809A13646147AB03 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BD35B87E9A73DBBCC1D865EC /* AnnotationRenderer.swift in Sources */,
+				ACEF7BDBE382982CDFDE840B /* CanvasStore+Arrange.swift in Sources */,
+				979CEEBFA8B97D2A802155C8 /* CanvasStore+Tabs.swift in Sources */,
+				78C977643812021ABC6E7E05 /* CanvasStore.swift in Sources */,
+				C2A973A3557771C5189C1C9C /* CanvasView+Commands.swift in Sources */,
+				F6216AAC6F760E86F3E8FC90 /* CanvasView+Mouse.swift in Sources */,
+				754A1698C8C5928DD4FCC3AC /* CanvasView.swift in Sources */,
+				7021DDFB0BAF0C12FD49616F /* ContentView.swift in Sources */,
+				68014169BBE060F07D040E36 /* InfinityBrowserApp.swift in Sources */,
+				D26B0233FA1AAC86D9A8CF31 /* InlineTextEditor.swift in Sources */,
+				7A9A693A4C847CDAD0CF3D56 /* MinimapView.swift in Sources */,
+				BD3FB5AB5385D5338B2CA347 /* NodeHeaderView.swift in Sources */,
+				56DA8A8471799407E3C62931 /* NodeView.swift in Sources */,
+				DB159EBDEB11C7B3C5F0400B /* OverlayView.swift in Sources */,
+				9EE4D7B220071C5AEE9E2017 /* ShortcutsHelp.swift in Sources */,
+				055F07E0FA22F45C1AB1EBAE /* StylePanel.swift in Sources */,
+				ED6FE27226897A85D5255AF2 /* Theme.swift in Sources */,
+				F24BB4732FA45CDD143BC2EF /* Tool.swift in Sources */,
+				CAD5636E15E22D93C24E1285 /* ToolbarView.swift in Sources */,
+				BFBBD42D92C674C6208D6659 /* WebSupport.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		0CA607A47E3C41A0DBFB820D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		37314C34FB04BD45BDFA13A8 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = InfinityBrowser/App/InfinityBrowser.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = InfinityBrowser/App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.thomascamminady.InfinityBrowser;
+				PRODUCT_NAME = InfinityBrowser;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		42E152BB930A856EBFEDE127 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = InfinityBrowser/App/InfinityBrowser.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = InfinityBrowser/App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.thomascamminady.InfinityBrowser;
+				PRODUCT_NAME = InfinityBrowser;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		54EA36CAE4E271F08FA5EE5F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		941A8A2C2A86E1D02D6FDBE0 /* Build configuration list for PBXProject "InfinityBrowser" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				54EA36CAE4E271F08FA5EE5F /* Debug */,
+				0CA607A47E3C41A0DBFB820D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		FD6750ACB00919E0A81A9050 /* Build configuration list for PBXNativeTarget "InfinityBrowser" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				42E152BB930A856EBFEDE127 /* Debug */,
+				37314C34FB04BD45BDFA13A8 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		87B03E573054E31F7187791C /* XCLocalSwiftPackageReference "CanvasCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = CanvasCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		531ECA7FF4C67CA3FADE55FB /* CanvasCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CanvasCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = F5EBF27769C7B54A78602710 /* Project object */;
+}
