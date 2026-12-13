@@ -410,3 +410,17 @@ func makeStore(config: String? = nil) -> CanvasStore {
         #expect(store.node(root)?.pageZoom == 1)
     }
 }
+
+@MainActor
+@Suite struct FocusModeTargetTests {
+    @Test func withNothingSelectedTheMostVisibleTabIsFocused() {
+        let store = makeStore(config: #"{ "focusMode": { "animationDuration": 0 } }"#)
+        let big = store.addNode(url: "https://example.com", frame: CGRect(x: 0, y: 0, width: 1200, height: 800))
+        _ = store.addNode(url: "https://example.org", frame: CGRect(x: 5000, y: 5000, width: 400, height: 300))
+        store.camera = Camera(origin: .zero, zoom: 1)
+        store.selection = []
+        store.activeNodeID = nil
+        store.enterFocusMode()
+        #expect(store.focusModeTabID == big)
+    }
+}

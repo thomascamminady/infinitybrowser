@@ -202,7 +202,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         public var strokeWidth: CGFloat = 2
         public var strokeStyle: StrokeDash = .solid
         public var sloppiness = 1
-        public var fontFamily: FontFamily = .hand
+        public var fontFamily: FontFamily = .normal
         public var fontSize: CGFloat = 28
         public var opacity: CGFloat = 1
         /// Drawings made while zoomed out are scaled so they look the same on screen.
@@ -211,7 +211,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         public var ink = ThemedColor(light: "#1E1E1E", dark: "#E1E1E6")
         public var strokePalette: [String] = ["ink", "#E03131", "#2F9E44", "#1971C2", "#F08C00", "#9C36B5"]
         public var fillPalette: [String] = ["none", "#FFC9C9", "#B2F2BB", "#A5D8FF", "#FFEC99", "#EEBEFA"]
-        public var handFont = "ChalkboardSE-Regular"
+        /// "rounded" is the system's rounded font; any installed font's PostScript name works too.
+        public var handFont = "rounded"
         public var codeFont = "SFMono-Regular"
     }
 

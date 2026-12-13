@@ -818,7 +818,7 @@ final class CanvasStore {
         doc.nodes = [start]
         var note = Annotation(kind: .text, rect: CGRect(x: 0, y: -150, width: 10, height: 10),
                               text: "Welcome! ⌘-click a link to open it as a child tab.\nDrag the ⊕ beside a tab to connect it or spawn a child.",
-                              style: AnnotationStyle(fontSize: 26))
+                              style: AnnotationStyle(fontFamily: .normal, fontSize: 24))
         note.rect.size = TextMetrics.size(of: note)
         doc.annotations = [note]
         doc.camera = Camera(origin: CGPoint(x: -120, y: -220), zoom: 0.7)

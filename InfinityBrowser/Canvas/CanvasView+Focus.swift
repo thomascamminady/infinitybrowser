@@ -34,7 +34,12 @@ extension CanvasView {
     /// Focus mode at rest: only the focused tab is shown, filling the window at its real size.
     func layoutFocusedTab(_ id: UUID) {
         guard let node = store.node(id), let view = nodeViews[id] else {
-            DispatchQueue.main.async { [weak self] in self?.store.exitFocusMode(animated: false) }
+            // The tab went away (closed, undone). Closing usually switches to the parent right
+            // after this layout pass, so only leave focus mode if that didn't happen.
+            DispatchQueue.main.async { [weak self] in
+                guard let store = self?.store, let current = store.focusModeTabID, store.node(current) == nil else { return }
+                store.exitFocusMode(animated: false)
+            }
             return
         }
         for (other, otherView) in nodeViews where other != id && !otherView.isHidden { otherView.isHidden = true }

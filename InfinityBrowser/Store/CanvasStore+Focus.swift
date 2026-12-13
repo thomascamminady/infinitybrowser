@@ -10,7 +10,7 @@ extension CanvasStore {
     /// Fills the window with `id` (or the active tab).
     func enterFocusMode(_ id: UUID? = nil, animated: Bool = true) {
         cancelPeek()
-        guard let id = id ?? targetNodeID, node(id) != nil else { NSSound.beep(); return }
+        guard let id = id ?? targetNodeID ?? mostVisibleNodeID, node(id) != nil else { NSSound.beep(); return }
         if focusModeTabID != nil { return switchFocusMode(to: id) }
         expandAncestors(of: id)
         preFocusCamera = camera
@@ -75,6 +75,8 @@ extension CanvasStore {
             selection = [id]
             activeNodeID = id
         case .peek:
+            // Leaving focus mode later should go back to where the user was, not to the peek.
+            let original = preFocusCamera
             exitFocusMode(to: cameraShowing(id, parent: parent))
             selection = [id]
             activeNodeID = id
@@ -85,6 +87,7 @@ extension CanvasStore {
                 guard let self, self.focusModeTabID == nil, self.node(id) != nil else { return }
                 self.pendingPeek = nil
                 self.enterFocusMode(id)
+                if let original { self.preFocusCamera = original }
             }
             pendingPeek = work
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
@@ -105,6 +108,17 @@ extension CanvasStore {
     }
 
     // MARK: Helpers
+
+    /// The tab covering most of the window, for commands when nothing is selected.
+    var mostVisibleNodeID: UUID? {
+        guard viewSize.width > 0 else { return document.nodes.first?.id }
+        let visible = camera.visibleWorldRect(viewSize: viewSize)
+        let shown = structure.visibleIDs
+        return document.nodes.filter { shown.contains($0.id) }.max { a, b in
+            let ra = visible.intersection(a.frame), rb = visible.intersection(b.frame)
+            return (ra.isNull ? 0 : ra.width * ra.height) < (rb.isNull ? 0 : rb.width * rb.height)
+        }.flatMap { n in visible.intersects(n.frame) ? n.id : nil }
+    }
 
     /// Where the camera goes when leaving focus mode: back where it was if the tab is in view
     /// there, otherwise centered on the tab with some of its surroundings.

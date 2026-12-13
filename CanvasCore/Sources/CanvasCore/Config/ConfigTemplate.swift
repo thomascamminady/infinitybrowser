@@ -152,7 +152,7 @@ public enum ConfigTemplate {
         "drawing.ink": #"the "ink" color"#,
         "drawing.strokePalette": "colors in the style panel",
         "drawing.fillPalette": "",
-        "drawing.handFont": "PostScript name of the hand-drawn font",
+        "drawing.handFont": #"font for the "hand" style: "rounded" (the system's rounded font) or a PostScript name, e.g. "ChalkboardSE-Regular""#,
         "drawing.codeFont": "",
 
         "browser.searchEngine": "%s is replaced by your search",

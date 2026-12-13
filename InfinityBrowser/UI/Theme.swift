@@ -93,14 +93,19 @@ enum Theme {
     static func font(_ family: FontFamily, size: CGFloat) -> NSFont {
         switch family {
         case .hand:
-            return NSFont(name: config.drawing.handFont, size: size)
-                ?? NSFont(name: "ChalkboardSE-Regular", size: size)
-                ?? .systemFont(ofSize: size)
+            if config.drawing.handFont != "rounded", let font = NSFont(name: config.drawing.handFont, size: size) { return font }
+            return rounded(size)
         case .normal: return .systemFont(ofSize: size, weight: .regular)
         case .code:
             return NSFont(name: config.drawing.codeFont, size: size) ?? .monospacedSystemFont(ofSize: size, weight: .regular)
         }
     }
+}
+
+private func rounded(_ size: CGFloat) -> NSFont {
+    let base = NSFont.systemFont(ofSize: size, weight: .medium)
+    guard let descriptor = base.fontDescriptor.withDesign(.rounded) else { return base }
+    return NSFont(descriptor: descriptor, size: size) ?? base
 }
 
 extension NSAppearance {

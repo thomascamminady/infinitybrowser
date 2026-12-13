@@ -87,7 +87,7 @@ struct FocusBar: View {
         let highlighted = store.focusBarHighlight == node.id
         let color = Color(nsColor: Theme.swatch(node.color ?? store.structure.colors[node.id]))
         return Button {
-            store.switchFocusMode(to: node.id)
+            if !isCurrent { store.switchFocusMode(to: node.id) }
         } label: {
             HStack(spacing: 5) {
                 Circle().fill(color).frame(width: 7, height: 7)
@@ -105,7 +105,6 @@ struct FocusBar: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .disabled(isCurrent)
         .help(node.url)
         .accessibilityLabel(isCurrent ? "\(node.displayName), current tab" : node.displayName)
         .transition(.scale(scale: 0.6).combined(with: .opacity))

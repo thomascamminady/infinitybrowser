@@ -115,7 +115,7 @@ public struct AnnotationStyle: Codable, Equatable, Sendable {
         strokeWidth: CGFloat = 2,
         dash: StrokeDash = .solid,
         sloppiness: Int = 1,
-        fontFamily: FontFamily = .hand,
+        fontFamily: FontFamily = .normal,
         fontSize: CGFloat = 28,
         opacity: CGFloat = 1
     ) {
