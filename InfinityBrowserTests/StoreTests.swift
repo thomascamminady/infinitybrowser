@@ -661,53 +661,227 @@ func makeStore(config: String? = nil) -> CanvasStore {
     }
 }
 
-@MainActor
-@Suite struct WindowTests {
+@MainActor @Suite struct WindowTests {
     @Test func closingKeepsACanvasUnlessItIsBlank() throws {
         let environment = AppEnvironment.testing()
         let browser = Browser(environment: environment)
-        #expect(browser.launchCanvasID == CanvasLibrary.mainID)
-
+        let first = browser.window(for: browser.launchWindowID)
+        browser.windowAppeared(first.id)
+        #expect(first.canvasIDs == [CanvasLibrary.mainID])
         let main = browser.store(for: CanvasLibrary.mainID)
-        browser.windowAppeared(CanvasLibrary.mainID)
         #expect(browser.activeStore === main)
         #expect(main.browser === browser)
 
-        // A canvas with a page is kept for Recently Closed Windows.
-        let kept = browser.store(for: "kept")
-        browser.windowAppeared("kept")
-        kept.addNode(url: "https://kept.example", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
-        browser.windowWillClose("kept")
+        // A canvas with a page is kept for Recently Closed Canvases.
+        let kept = browser.openWindow(with: ["kept"])
+        browser.windowAppeared(kept.id)
+        browser.store(for: "kept").addNode(url: "https://kept.example", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        browser.windowWillClose(kept.id)
         #expect(browser.library.recentlyClosed.map(\.id) == ["kept"])
         #expect(browser.library.recentlyClosed.first?.tabCount == 1)
         let keptFolder = CanvasLibrary.directory(for: "kept", in: environment.dataDirectory)
         #expect(FileManager.default.fileExists(atPath: keptFolder.appendingPathComponent("canvas.json").path))
 
         // A canvas with nothing in it is deleted.
-        let blank = browser.store(for: "blank")
-        browser.windowAppeared("blank")
-        blank.addNode(url: "", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
-        browser.windowWillClose("blank")
+        let blank = browser.openWindow(with: ["blank"])
+        browser.windowAppeared(blank.id)
+        browser.store(for: "blank").addNode(url: "", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        browser.windowWillClose(blank.id)
         #expect(browser.library.entry("blank") == nil)
 
-        // History is one for every window.
+        // History is one for every canvas.
         main.recordVisit(url: "https://shared.example/page", title: "Shared")
         let other = browser.store(for: "other")
         #expect(other.addressSuggestions(for: "shared.ex", editing: nil).completion == "shared.example")
     }
 
-    @Test func aWindowCanStartFromTabs() throws {
+    @Test func aCanvasCanStartFromTabs() throws {
         let environment = AppEnvironment.testing()
         let browser = Browser(environment: environment)
         var doc = CanvasDocument()
         doc.nodes = [BrowserNode(frame: CGRect(x: 0, y: 0, width: 800, height: 600), url: "https://moved.example", title: "Moved")]
-        browser.newWindow(with: doc)
-        // No SwiftUI here to open the window: the canvas is on disk, ready for it.
+        browser.newCanvas(with: doc)
+        // No SwiftUI here to open a window: the canvas is on disk, ready for it.
         let folders = try FileManager.default.contentsOfDirectory(atPath: environment.dataDirectory.appendingPathComponent("Canvases").path)
         #expect(folders.count == 1)
         let store = browser.store(for: folders[0])
         #expect(store.document.nodes.map(\.url) == ["https://moved.example"])
         #expect(store.canvasName == "Moved")
+    }
+}
+
+/// Canvases as tabs of a window.
+@MainActor @Suite struct CanvasTabTests {
+    /// A browser with its first window on screen, holding the main canvas.
+    private func openBrowser() -> (Browser, BrowserWindow) {
+        let browser = Browser(environment: .testing())
+        let window = browser.window(for: browser.launchWindowID)
+        browser.windowAppeared(window.id)
+        return (browser, window)
+    }
+
+    @Test func newCanvasesOpenNextToTheOneInFront() {
+        let (browser, window) = openBrowser()
+        let main = browser.store(for: CanvasLibrary.mainID)
+        #expect(!main.showsCanvasBar, "one canvas: no bar")
+        let a = browser.newCanvas()
+        let b = browser.newCanvas()
+        #expect(window.canvasIDs == [CanvasLibrary.mainID, a, b])
+        #expect(window.selectedID == b)
+        #expect(browser.activeCanvasID == b)
+        #expect(browser.activeStore === browser.store(for: b))
+        #expect(main.showsCanvasBar && browser.store(for: b).showsCanvasBar)
+        #expect(main.canvasBarHeight == main.focusBarHeight, "the bar takes the title bar row")
+        #expect(main.toolbarBottom == main.canvasBarHeight + 54, "the toolbar moves below it")
+
+        browser.select(CanvasLibrary.mainID, in: window)
+        let c = browser.newCanvas(isPrivate: true)
+        #expect(window.canvasIDs == [CanvasLibrary.mainID, c, a, b])
+        #expect(Browser.isPrivateCanvas(c) && browser.store(for: c).isPrivateCanvas)
+        #expect(browser.openCanvases.map(\.id) == window.canvasIDs)
+    }
+
+    @Test func closingACanvasShowsTheOneToItsRight() {
+        let (browser, window) = openBrowser()
+        let a = browser.newCanvas()
+        let b = browser.newCanvas()
+        browser.store(for: b).addNode(url: "https://b.example", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        browser.select(a, in: window)
+        browser.closeCanvas(a)
+        #expect(window.canvasIDs == [CanvasLibrary.mainID, b])
+        #expect(window.selectedID == b)
+        #expect(browser.library.entry(a) == nil, "nothing in it, so it's gone")
+        browser.closeCanvas(b)
+        #expect(window.selectedID == CanvasLibrary.mainID, "the last one: the one to its left")
+        #expect(browser.library.recentlyClosed.map(\.id) == [b])
+        #expect(!browser.store(for: CanvasLibrary.mainID).showsCanvasBar)
+
+        browser.reopenLastClosedCanvas()
+        #expect(window.canvasIDs == [CanvasLibrary.mainID, b])
+        #expect(browser.store(for: b).document.nodes.map(\.url) == ["https://b.example"])
+    }
+
+    @Test func keysSwitchCanvasesAndWrapAround() {
+        let (browser, window) = openBrowser()
+        let a = browser.newCanvas()
+        let b = browser.newCanvas()
+        browser.selectCanvas(offset: 1)
+        #expect(window.selectedID == CanvasLibrary.mainID)
+        browser.selectCanvas(offset: -1)
+        #expect(window.selectedID == b)
+        browser.selectCanvas(number: 2)
+        #expect(window.selectedID == a)
+        browser.selectCanvas(number: 9)
+        #expect(window.selectedID == b, "⌘9 is the last canvas")
+        browser.selectCanvas(number: 5)
+        #expect(window.selectedID == b, "no fifth canvas")
+    }
+
+    @Test func canvasesMoveBetweenWindows() {
+        let (browser, window) = openBrowser()
+        let a = browser.newCanvas()
+        let b = browser.newCanvas()
+        browser.moveCanvas(b, to: window, before: CanvasLibrary.mainID)
+        #expect(window.canvasIDs == [b, CanvasLibrary.mainID, a], "dragged to the front of the bar")
+
+        browser.moveCanvasToNewWindow(a)
+        #expect(window.canvasIDs == [b, CanvasLibrary.mainID])
+        let other = browser.window(containing: a)!
+        #expect(other !== window)
+        browser.windowAppeared(other.id)
+        #expect(browser.library.windows.map(\.canvases) == [[b, CanvasLibrary.mainID], [a]], "kept for the next launch")
+
+        browser.activateWindow(window.id)
+        browser.mergeAllWindows()
+        #expect(window.canvasIDs == [b, CanvasLibrary.mainID, a])
+        #expect(browser.windows.map(\.id) == [window.id], "the emptied window closed without closing its canvas")
+        #expect(browser.library.entry(a)?.isOpen == true)
+    }
+
+    @Test func theLastWindowKeepsItsCanvasesForTheNextLaunch() {
+        let (browser, window) = openBrowser()
+        let a = browser.newCanvas()
+        browser.store(for: a).addNode(url: "https://a.example", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        let secret = browser.newCanvas(isPrivate: true)
+        browser.windowWillClose(window.id)
+        #expect(browser.library.windows.map(\.canvases) == [[CanvasLibrary.mainID, a]], "private canvases aren't kept")
+        #expect(browser.library.entry(a)?.isOpen == true)
+        #expect(browser.library.entry(secret) == nil)
+        #expect(browser.library.launchWindows.map(\.canvases) == [[CanvasLibrary.mainID, a]])
+    }
+
+    @Test func canvasesCanBeRenamed() {
+        let (browser, _) = openBrowser()
+        let a = browser.newCanvas()
+        let store = browser.store(for: a)
+        let page = store.addNode(url: "https://a.example", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        store.updateNodeMetadata(page, url: nil, title: "A Page")
+        #expect(browser.canvasName(a) == "A Page")
+        store.renameCanvas("  Research ")
+        #expect(browser.canvasName(a) == "Research")
+        store.renameCanvas("")
+        #expect(browser.canvasName(a) == "A Page", "no name: named after its first tree again")
+    }
+
+    @Test func theFocusBarShowsEveryTreeAndGoesBackToWhereYouWere() {
+        let store = makeStore()
+        let frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let flights = store.addNode(url: "https://flights.example", frame: frame)
+        store.updateNodeMetadata(flights, url: nil, title: "Flights")
+        let deal = store.openChild(of: flights, url: "https://deal.example", focus: .background)!
+        let hotels = store.addNode(url: "https://hotels.example", frame: frame.offsetBy(dx: 0, dy: 1000))
+        store.updateNodeMetadata(hotels, url: nil, title: "Hotels")
+        let trees = store.trees
+        #expect(trees.map(\.id) == [flights, hotels])
+        #expect(trees.map(\.name) == ["Flights", "Hotels"])
+        #expect(trees.map(\.tabCount) == [2, 1])
+        #expect(trees.allSatisfy { $0.color != nil }, "each tree in its color")
+        #expect(store.treeRoot(of: deal) == flights)
+
+        store.enterFocusMode(deal, animated: false)
+        store.showTree(hotels)
+        #expect(store.focusModeTabID == hotels)
+        store.showTree(flights)
+        #expect(store.focusModeTabID == deal, "back to the tab last shown in that tree")
+        store.goToTree(offset: 1)
+        #expect(store.focusModeTabID == hotels)
+        store.goToTree(offset: 1)
+        #expect(store.focusModeTabID == deal, "wraps around")
+
+        store.exitFocusMode(animated: false)
+        store.goToTree(offset: -1)
+        #expect(store.focusModeTabID == nil, "on the canvas it just goes there")
+        #expect(store.selection == [hotels])
+        store.closeNodes([deal])
+        store.showTree(flights)
+        #expect(store.selection == [flights], "the remembered tab is gone: the tree's first tab")
+    }
+
+    @Test func aTreeDraggedOutOfTheFocusBarSaysWhereItIsFrom() {
+        let tab = UUID()
+        let text = TabsDrag.payload(canvas: "private-\(UUID().uuidString)", tab: tab)
+        let parsed = TabsDrag.parse(text)
+        #expect(parsed?.tab == tab)
+        #expect(parsed?.canvas.hasPrefix("private-") == true)
+        #expect(TabsDrag.parse(CanvasTabDrag.prefix + "main") == nil, "a canvas tab is not a tree")
+        #expect(TabsDrag.parse("https://example.com/\(tab.uuidString)") == nil, "nor is a dragged link")
+        #expect(TabsDrag.parse(TabsDrag.prefix + "/" + tab.uuidString) == nil)
+    }
+
+    @Test func tabsDraggedUpLandOnTheCanvasTabUnderThePointer() {
+        let (browser, window) = openBrowser()
+        let a = browser.newCanvas()
+        browser.select(CanvasLibrary.mainID, in: window)
+        window.tabFrames = [CanvasLibrary.mainID: CGRect(x: 80, y: 4, width: 150, height: 24),
+                            a: CGRect(x: 234, y: 4, width: 150, height: 24)]
+        window.newCanvasButtonFrame = CGRect(x: 388, y: 4, width: 26, height: 24)
+        let main = CanvasLibrary.mainID
+        #expect(browser.canvasDropTarget(at: CGPoint(x: 300, y: 12), from: main) == .canvas(a))
+        #expect(browser.canvasDropTarget(at: CGPoint(x: 400, y: 12), from: main) == .newCanvas)
+        #expect(browser.canvasDropTarget(at: CGPoint(x: 100, y: 12), from: main) == nil, "its own canvas")
+        #expect(browser.canvasDropTarget(at: CGPoint(x: 300, y: 80), from: main) == nil, "below the bar")
+        browser.closeCanvas(a)
+        #expect(browser.canvasDropTarget(at: CGPoint(x: 400, y: 12), from: main) == nil, "no bar, nothing to drop on")
     }
 }
 
@@ -757,5 +931,107 @@ func makeStore(config: String? = nil) -> CanvasStore {
         #expect(TitleBarDoubleClick(setting: nil) == .zoom, "unset is the system default, Fill")
         #expect(TitleBarDoubleClick(setting: "Minimize") == .minimize)
         #expect(TitleBarDoubleClick(setting: "None") == .nothing)
+    }
+}
+
+@MainActor @Suite struct PrivateBrowsingTests {
+    private func canvasFolders(_ environment: AppEnvironment) -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: environment.dataDirectory.appendingPathComponent("Canvases").path)) ?? []
+    }
+
+    @Test func aPrivateTabAndItsChildrenAreNeverSaved() {
+        let store = makeStore()
+        let open = store.addNode(url: "https://open.example", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        store.newTab(isPrivate: true)
+        let secret = store.document.nodes.last!.id
+        #expect(store.isPrivate(secret))
+        #expect(!store.isPrivate(open))
+        let child = store.openChild(of: secret, url: "https://secret.example/next", focus: .background)!
+        #expect(store.isPrivate(child), "links opened from a private tab stay private")
+
+        #expect(store.documentForSaving.nodes.map(\.id) == [open])
+        store.writeTabState(Data([1, 2, 3]), for: secret, synchronously: true)
+        #expect(store.tabState(for: secret) == Data([1, 2, 3]))
+        #expect(store.tabStates.read(secret) == nil, "its back/forward list stays in memory")
+
+        store.closeNodes([secret, child])
+        #expect(store.documentForSaving.closedTabs.isEmpty, "closed private tabs aren't remembered on disk")
+    }
+
+    @Test func aPrivateCanvasWritesNothingAndIsGoneWhenClosed() {
+        let environment = AppEnvironment.testing()
+        let browser = Browser(environment: environment)
+        browser.windowAppeared(browser.launchWindowID)
+        let id = browser.newCanvas(isPrivate: true)
+        let store = browser.store(for: id)
+        #expect(store.isPrivateCanvas)
+        let tab = store.addNode(url: "https://private.example", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        #expect(store.isPrivate(tab))
+        _ = store.privateDataStore
+        #expect(browser.hasPrivateSession)
+        store.saveNow()
+        #expect(!canvasFolders(environment).contains(id))
+        #expect(browser.library.entry(id) == nil)
+        #expect(browser.library.windows.allSatisfy { !$0.canvases.contains(id) })
+
+        browser.closeCanvas(id)
+        #expect(browser.library.entry(id) == nil)
+        #expect(browser.library.recentlyClosed.isEmpty)
+        #expect(!canvasFolders(environment).contains(id))
+        #expect(!browser.hasPrivateSession, "its cookies go once no private tab is left")
+    }
+
+    @Test func thePrivateSessionLastsUntilTheLastPrivateTabCloses() {
+        let browser = Browser(environment: .testing())
+        let store = browser.store(for: CanvasLibrary.mainID)
+        browser.windowAppeared(browser.launchWindowID)
+        store.newTab(isPrivate: true)
+        let first = store.document.nodes.last!.id
+        store.newTab(isPrivate: true)
+        let second = store.document.nodes.last!.id
+        let session = store.privateDataStore
+        store.closeNodes([first])
+        #expect(store.privateDataStore === session, "still in use by the other private tab")
+        store.closeNodes([second])
+        #expect(!browser.hasPrivateSession)
+        #expect(store.privateDataStore !== session, "the next private tab starts clean")
+    }
+
+    @Test func tabsMoveWithTheirChildrenIntoAnotherOpenCanvas() {
+        let browser = Browser(environment: .testing())
+        let window = browser.openWindow(with: ["source", "target"])
+        browser.windowAppeared(window.id)
+        let source = browser.store(for: "source")
+        let target = browser.store(for: "target")
+        let there = target.addNode(url: "https://there.example", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        let root = source.addNode(url: "https://root.example", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        let child = source.openChild(of: root, url: "https://child.example", focus: .background)!
+        let stays = source.addNode(url: "https://stays.example", frame: CGRect(x: 0, y: 2000, width: 800, height: 600))
+
+        source.moveTabs([root], to: .canvas("target"))
+        #expect(source.document.nodes.map(\.id) == [stays])
+        #expect(Set(target.document.nodes.map(\.id)) == [there, root, child])
+        #expect(target.node(child)?.parentID == root, "the tree comes along")
+        #expect(target.node(root)!.frame.minX > target.node(there)!.frame.maxX, "beside what was there")
+        #expect(target.selection == [root, child])
+        #expect(window.selectedID == "source", "sorting tabs into canvases doesn't switch away")
+        #expect(window.receivedID == "target", "its tab lights up")
+    }
+
+    @Test func tabsMovedToANewPrivateCanvasBecomePrivate() {
+        let environment = AppEnvironment.testing()
+        let browser = Browser(environment: environment)
+        let window = browser.openWindow(with: ["source"])
+        browser.windowAppeared(window.id)
+        let source = browser.store(for: "source")
+        let root = source.addNode(url: "https://root.example", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        source.moveTabs([root], to: .newPrivateCanvas)
+        #expect(source.document.nodes.isEmpty)
+        #expect(window.canvasIDs.count == 2)
+        let moved = browser.store(for: window.selectedID)
+        #expect(moved.isPrivateCanvas, "a new canvas comes to the front")
+        #expect(moved.document.nodes.map(\.url) == ["https://root.example"])
+        #expect(moved.isPrivate(root))
+        #expect(!canvasFolders(environment).contains { $0.hasPrefix(Browser.privatePrefix) }, "nothing on disk")
     }
 }

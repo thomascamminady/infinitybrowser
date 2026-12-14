@@ -31,9 +31,10 @@ final class NodeView: NSView {
     private(set) var isShowingSnapshot = false
 
     /// The configuration new tabs share (cookies, logins and cache come from the default data store).
-    static func makeConfiguration(_ config: AppConfig) -> WKWebViewConfiguration {
+    /// Private tabs pass the private session's data store instead.
+    static func makeConfiguration(_ config: AppConfig, dataStore: WKWebsiteDataStore = .default()) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .default()
+        configuration.websiteDataStore = dataStore
         configuration.preferences.isElementFullscreenEnabled = true
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.defaultWebpagePreferences.allowsContentJavaScript = config.browser.javaScriptEnabled
@@ -59,6 +60,7 @@ final class NodeView: NSView {
 
         configure(webView, pageZoom: node.pageZoom)
         header.nodeView = self
+        header.isPrivate = canvas.store.isPrivate(node.id)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(node.displayTitle)
@@ -119,7 +121,7 @@ final class NodeView: NSView {
         let pageZoom = webView.pageZoom
         let frame = webView.frame
         teardown()
-        let fresh = BrowserWebView(frame: frame, configuration: canvas?.webConfiguration ?? Self.makeConfiguration(config))
+        let fresh = BrowserWebView(frame: frame, configuration: canvas?.configuration(forTab: nodeID) ?? Self.makeConfiguration(config))
         fresh.isHidden = snapshot != nil
         addSubview(fresh, positioned: .below, relativeTo: snapshotView ?? header)
         configure(fresh, pageZoom: pageZoom)
@@ -253,12 +255,12 @@ final class NodeView: NSView {
         hasStartedLoading = true
         if isHibernating {
             isHibernating = false
-            if let state = hibernatedState ?? canvas?.store.tabStates.read(nodeID) {
+            if let state = hibernatedState ?? canvas?.store.tabState(for: nodeID) {
                 hibernatedState = nil
                 webView.interactionState = state
                 if webView.url != nil || webView.isLoading { return }
             }
-        } else if config.persistence.restoreTabHistory, let store = canvas?.store, let state = store.tabStates.read(nodeID) {
+        } else if config.persistence.restoreTabHistory, let store = canvas?.store, let state = store.tabState(for: nodeID) {
             webView.interactionState = state
             if webView.url != nil || webView.isLoading { return }
         }
@@ -406,13 +408,15 @@ extension NodeView: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         fetchFavicon()
         capturePageText()
-        if let url = webView.url?.absoluteString { canvas?.store.recordVisit(url: url, title: webView.title ?? "") }
+        if let url = webView.url?.absoluteString, canvas?.store.isPrivate(nodeID) == false { canvas?.store.recordVisit(url: url, title: webView.title ?? "") }
         // Many pages fill in their content (and title) after load; look again a little later.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self, weak webView] in
             guard let self, let webView, self.webView === webView, !webView.isLoading else { return }
             self.capturePageText()
             self.takeSnapshot(afterScreenUpdates: true)
-            if let url = webView.url?.absoluteString { self.canvas?.store.recordVisit(url: url, title: webView.title ?? "", countVisit: false) }
+            if let url = webView.url?.absoluteString, self.canvas?.store.isPrivate(self.nodeID) == false {
+                self.canvas?.store.recordVisit(url: url, title: webView.title ?? "", countVisit: false)
+            }
         }
         canvas?.store.pageDidFinishLoading(nodeID)
         takeSnapshot(afterScreenUpdates: true)
@@ -444,12 +448,17 @@ extension NodeView: WKNavigationDelegate {
 
 extension NodeView: WKUIDelegate {
     /// Links with target="_blank", window.open() and "Open Link in New Tab" become child tabs;
-    /// "Open Link in New Window" opens the link in a new window.
+    /// "Open Link in New Canvas" and "… New Private Tab" load the link in a new canvas or private tab.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let page = webView as? BrowserWebView, page.nextPopupOpensWindow {
-            page.nextPopupOpensWindow = false
-            if let url = navigationAction.request.url?.absoluteString { canvas?.store.browser?.newWindow(url: url) }
+        if let page = webView as? BrowserWebView, let destination = page.nextPopup {
+            page.nextPopup = nil
+            guard let url = navigationAction.request.url?.absoluteString, let store = canvas?.store else { return nil }
+            switch destination {
+            case .newCanvas: store.browser?.newCanvas(url: url)
+            // A private tab can't share this page's cookies, so it loads the link itself.
+            case .privateTab: store.openChild(of: nodeID, url: url, focus: store.config.spawn.newWindowLinks, isPrivate: true)
+            }
             return nil
         }
         return canvas?.spawnChildWebView(parent: nodeID, configuration: configuration, url: navigationAction.request.url)

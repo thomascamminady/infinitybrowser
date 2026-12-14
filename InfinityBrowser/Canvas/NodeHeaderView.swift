@@ -16,6 +16,18 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
     let closeButton = NodeHeaderView.button("xmark", "Close Tab")
     let focusButton = NodeHeaderView.button("arrow.up.left.and.arrow.down.right", "Focus Mode: fill the window")
     let addressField = NSTextField()
+    private let privateBadge = NSImageView(image: NSImage(systemSymbolName: "eyeglasses", accessibilityDescription: "Private tab")!)
+
+    /// A private tab: a darker header with glasses before the address.
+    var isPrivate = false {
+        didSet {
+            guard isPrivate != oldValue else { return }
+            privateBadge.isHidden = !isPrivate
+            toolTip = isPrivate ? "Private tab: not saved, no history, its own cookies" : nil
+            needsDisplay = true
+            layoutContent()
+        }
+    }
     let progressBar = NSView()
     private var isEditingAddress = false
     /// Set by deleting, so the next change doesn't complete the text again.
@@ -69,6 +81,10 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
         progressBar.layer?.backgroundColor = Theme.accent.cgColor
         progressBar.isHidden = true
         addSubview(progressBar)
+
+        privateBadge.contentTintColor = .systemIndigo
+        privateBadge.isHidden = true
+        addSubview(privateBadge)
     }
 
     @available(*, unavailable)
@@ -140,6 +156,10 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.windowBackgroundColor.setFill()
         bounds.fill()
+        if isPrivate {
+            NSColor.systemIndigo.withAlphaComponent(0.16).setFill()
+            bounds.fill()
+        }
         if let tint {
             tint.withAlphaComponent(0.12).setFill()
             bounds.fill()
@@ -168,7 +188,12 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
             right = collapseButton.frame.minX - 6
         }
         let fieldHeight = min(h - 12, 26)
-        addressField.frame = NSRect(x: 100, y: (h - fieldHeight) / 2, width: max(40, right - 100), height: fieldHeight)
+        var left: CGFloat = 100
+        if isPrivate {
+            privateBadge.frame = NSRect(x: left, y: (h - 18) / 2, width: 22, height: 18)
+            left += 26
+        }
+        addressField.frame = NSRect(x: left, y: (h - fieldHeight) / 2, width: max(40, right - left), height: fieldHeight)
     }
 
     func update(url: String, canGoBack: Bool, canGoForward: Bool, isLoading: Bool, progress: Double) {

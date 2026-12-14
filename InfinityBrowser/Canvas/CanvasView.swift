@@ -46,6 +46,8 @@ final class CanvasView: NSView {
     /// The configuration WebKit handed us for a popup, used for the next tab view created.
     private var pendingPopupConfiguration: WKWebViewConfiguration?
     private(set) var webConfiguration: WKWebViewConfiguration
+    /// Private tabs' configuration, and the private session it was made for.
+    private var privateConfiguration: (WKWebViewConfiguration, WKWebsiteDataStore)?
     /// Saves and fills in passwords on this window's pages.
     let autofill = PasswordAutoFill()
 
@@ -111,36 +113,18 @@ final class CanvasView: NSView {
             window.acceptsMouseMovedEvents = true
             updateStatsLink()
             startHibernationTimer()
-            watchWindow(window)
         } else {
-            hibernationTimer?.invalidate()
-            hibernationTimer = nil
+            // Off screen behind another canvas, pages keep going to sleep when idle; a closed
+            // canvas stops.
+            if store.isClosed {
+                hibernationTimer?.invalidate()
+                hibernationTimer = nil
+            }
             monitors.forEach(NSEvent.removeMonitor)
             monitors.removeAll()
             observers.forEach(NotificationCenter.default.removeObserver)
             observers.removeAll()
         }
-    }
-
-    /// Tells the app which canvas is in front and when its window closes, and keeps each canvas's
-    /// window where it was.
-    private func watchWindow(_ window: NSWindow) {
-        let id = store.canvasID
-        let name = "Canvas \(id)"
-        if window.frameAutosaveName != name {
-            window.setFrameUsingName(name)
-            window.setFrameAutosaveName(name)
-        }
-        let center = NotificationCenter.default
-        // The main window, not the key one: a panel can be key while menu commands still belong
-        // to the window behind it.
-        observers.append(center.addObserver(forName: NSWindow.didBecomeMainNotification, object: window, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.store.browser?.activate(id) }
-        })
-        observers.append(center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.store.browser?.windowWillClose(id) }
-        })
-        if window.isMainWindow { store.browser?.activate(id) }
     }
 
     override func updateTrackingAreas() {
@@ -162,6 +146,7 @@ final class CanvasView: NSView {
         if store.viewSize != bounds.size { store.viewSize = bounds.size }
         updateFocusBarMetrics()
         layoutNodeViews()
+        if window != nil, bounds.width > 0 { store.canvasDidLayout() }
     }
 
     // MARK: Store callbacks
@@ -198,7 +183,7 @@ final class CanvasView: NSView {
         guard live.count > tabs.maxLiveTabs else { return }
         let kept = store.selection.union([store.activeNodeID].compactMap(\.self))
         let chosen = HibernationPolicy.tabsToHibernate(
-            live.map { .init(id: $0.nodeID, lastSeen: $0.lastSeen, onScreen: !$0.isHidden && $0.frame.intersects(bounds),
+            live.map { .init(id: $0.nodeID, lastSeen: $0.lastSeen, onScreen: window != nil && !$0.isHidden && $0.frame.intersects(bounds),
                              pinned: kept.contains($0.nodeID)) },
             maxLive: tabs.maxLiveTabs, minimumAge: tabs.hibernateAfterSeconds, now: CACurrentMediaTime())
         for id in chosen { nodeViews[id]?.hibernate() }
@@ -206,8 +191,9 @@ final class CanvasView: NSView {
 
     func startHibernationTimer() {
         guard hibernationTimer == nil else { return }
-        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.enforceLiveTabBudget() }
+        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] timer in
+            guard let self else { return timer.invalidate() }
+            MainActor.assumeIsolated { self.enforceLiveTabBudget() }
         }
         timer.tolerance = 2
         RunLoop.main.add(timer, forMode: .common)
@@ -219,12 +205,24 @@ final class CanvasView: NSView {
         if config.passwords.enabled { PasswordAutoFill.install(in: webConfiguration, handler: autofill) }
     }
 
+    /// The configuration for a tab's web view: private tabs browse in the private session.
+    func configuration(forTab id: UUID) -> WKWebViewConfiguration {
+        guard store.isPrivate(id) else { return webConfiguration }
+        let dataStore = store.privateDataStore
+        if let (configuration, session) = privateConfiguration, session === dataStore { return configuration }
+        let configuration = NodeView.makeConfiguration(config, dataStore: dataStore)
+        if config.passwords.enabled { PasswordAutoFill.install(in: configuration, handler: autofill) }
+        privateConfiguration = (configuration, dataStore)
+        return configuration
+    }
+
     /// Whether some tabs are drawn away from their document frames (spawn, tidy-up animations).
     var hasDisplayOverrides: Bool { !displayOverrides.isEmpty }
 
     /// Re-applies the config to every tab and redraws.
     func applyConfig() {
         webConfiguration = NodeView.makeConfiguration(config)
+        privateConfiguration = nil
         installAutoFill()
         for view in nodeViews.values { view.applyConfig(config) }
         DownloadManager.shared.revealWhenDone = config.browser.revealDownloads
@@ -250,7 +248,7 @@ final class CanvasView: NSView {
         for node in store.document.nodes where nodeViews[node.id] == nil {
             let popup = pendingPopupConfiguration
             pendingPopupConfiguration = nil
-            addNodeView(NodeView(node: node, canvas: self, configuration: popup ?? webConfiguration, isPopup: popup != nil))
+            addNodeView(NodeView(node: node, canvas: self, configuration: popup ?? configuration(forTab: node.id), isPopup: popup != nil))
         }
         if let hovered = hoveredNodeID, !ids.contains(hovered) { hoveredNodeID = nil }
         layoutNodeViews()

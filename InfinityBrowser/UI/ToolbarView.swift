@@ -12,6 +12,9 @@ struct ToolbarView: View {
             // Minimized: just the current tool, and a way back.
             Button { store.setToolbarCollapsed(false) } label: {
                 HStack(spacing: 5) {
+                    if store.isPrivateCanvas {
+                        Image(systemName: "eyeglasses").foregroundStyle(.indigo)
+                    }
                     Image(systemName: store.tool.symbol)
                         .font(.system(size: 12, weight: .medium))
                     Image(systemName: "chevron.down")
@@ -33,6 +36,14 @@ struct ToolbarView: View {
 
     private var tools: some View {
         HStack(spacing: 2) {
+            if store.isPrivateCanvas {
+                Label("Private", systemImage: "eyeglasses")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.indigo)
+                    .padding(.horizontal, 8)
+                    .help("A private canvas: nothing in it is saved, and it's gone when you close it.")
+                Divider().frame(height: 22).padding(.horizontal, 4)
+            }
             ToolbarButton(symbol: "plus", help: "New Tab\(menu("newTab"))") { store.newTab() }
             ToolbarButton(symbol: "magnifyingglass", help: "Search Tabs\(menu("findTab"))") { store.showingSwitcher.toggle() }
 

@@ -17,7 +17,8 @@ extension CanvasStore {
     /// for this site. A strong password this browser suggested is saved without asking.
     @discardableResult
     func offerToSavePassword(tab: UUID, host: String, username: String, password: String, generated: Bool) -> Task<Void, Never> {
-        guard config.passwords.enabled else { return Task {} }
+        // Nothing from a private tab is kept, sign-ins included.
+        guard config.passwords.enabled, !isPrivate(tab) else { return Task {} }
         return Task { @MainActor in
             guard await passwords.ready() else { return }
             let offer = passwords.offer(host: host, username: username, password: password)

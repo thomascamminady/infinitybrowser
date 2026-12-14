@@ -14,13 +14,14 @@ struct FocusTransition {
 }
 
 extension CanvasView {
-    /// Where a focused tab goes: the whole window below the focus bar, at 100%.
+    /// Where a focused tab goes: the whole window below the focus bar (and the canvas bar), at 100%.
     var focusRect: CGRect {
-        let top = min(store.focusBarHeight, bounds.height / 2)
+        let top = min(store.focusBarHeight + store.canvasBarHeight, bounds.height / 2)
         return CGRect(x: 0, y: top, width: bounds.width, height: max(1, bounds.height - top))
     }
 
-    /// The focus bar sits in the title bar, beside the traffic lights.
+    /// The focus bar (or the canvas bar, when there is one) sits in the title bar, beside the
+    /// traffic lights.
     func updateFocusBarMetrics() {
         guard let window else { return }
         let fullScreen = window.styleMask.contains(.fullScreen)

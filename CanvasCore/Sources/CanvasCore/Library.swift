@@ -1,10 +1,11 @@
 import Foundation
 
-/// Every canvas on disk and which ones had a window open, kept in Canvases.json in the data folder.
+/// Every canvas on disk, which ones are open and in which window, kept in Canvases.json in the
+/// data folder.
 ///
-/// Each window shows one canvas. Closing a window keeps its canvas so it can come back from
-/// History ▸ Recently Closed Windows; only a canvas with nothing worth keeping is forgotten. The
-/// last window to close stays marked open, so quitting by closing it brings it back at launch.
+/// A window shows its canvases as tabs. Closing a canvas keeps it so it can come back from
+/// History ▸ Recently Closed Canvases; only a canvas with nothing worth keeping is forgotten. The
+/// last window to close keeps its canvases open, so quitting by closing it brings them back at launch.
 public struct CanvasLibrary: Codable, Equatable, Sendable {
     /// The canvas in the data folder itself (the only one before windows existed).
     public static let mainID = "main"
@@ -35,14 +36,59 @@ public struct CanvasLibrary: Codable, Equatable, Sendable {
         }
     }
 
+    /// A window and the canvases in its tab bar, in order.
+    public struct WindowLayout: Codable, Equatable, Sendable, Identifiable {
+        public var id: String
+        public var canvases: [String]
+        /// The canvas in front.
+        public var selected: String?
+
+        public init(id: String = "window-" + UUID().uuidString, canvases: [String], selected: String? = nil) {
+            self.id = id
+            self.canvases = canvases
+            self.selected = selected
+        }
+    }
+
     public var canvases: [Entry]
+    /// The open windows, for the next launch.
+    public var windows: [WindowLayout]
 
-    public init(canvases: [Entry] = []) { self.canvases = canvases }
+    public init(canvases: [Entry] = [], windows: [WindowLayout] = []) {
+        self.canvases = canvases
+        self.windows = windows
+    }
 
-    /// Canvases to open at launch, in the order their windows opened; the main canvas when none.
-    public var openAtLaunch: [String] {
+    private enum CodingKeys: String, CodingKey { case canvases, windows }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        canvases = try c.decodeIfPresent([Entry].self, forKey: .canvases) ?? []
+        windows = (try? c.decodeIfPresent([WindowLayout].self, forKey: .windows)) ?? []
+    }
+
+    /// Canvases to open at launch; the main canvas when none.
+    public var openAtLaunch: [String] { launchWindows.flatMap(\.canvases) }
+
+    /// The windows to open at launch, each with its canvases. Open canvases no window lists
+    /// (from before canvases were tabs) join the first window, so they all open as tabs of one.
+    public var launchWindows: [WindowLayout] {
         let open = canvases.filter(\.isOpen).map(\.id)
-        return open.isEmpty ? [Self.mainID] : open
+        guard !open.isEmpty else { return [WindowLayout(id: windows.first?.id ?? "window-main", canvases: [Self.mainID])] }
+        var placed = Set<String>()
+        var layouts: [WindowLayout] = windows.compactMap { window in
+            var window = window
+            window.canvases = window.canvases.filter { open.contains($0) && placed.insert($0).inserted }
+            guard !window.canvases.isEmpty else { return nil }
+            if let selected = window.selected, !window.canvases.contains(selected) { window.selected = nil }
+            return window
+        }
+        let unplaced = open.filter { !placed.contains($0) }
+        if !unplaced.isEmpty {
+            if layouts.isEmpty { layouts = [WindowLayout(id: "window-main", canvases: [])] }
+            layouts[0].canvases += unplaced
+        }
+        return layouts
     }
 
     /// Canvases without a window, most recently used first.
@@ -117,19 +163,26 @@ public struct CanvasLibrary: Codable, Equatable, Sendable {
 }
 
 extension CanvasDocument {
-    /// What to call the canvas in menus and the window title: the label or title of its first tree.
+    /// What to call the canvas in menus and its tab: the name it was given, or else the label or
+    /// title of its first tree.
     public var name: String {
-        let roots = nodes.enumerated().filter { $0.element.parentID == nil || node($0.element.parentID!) == nil }
-        let first = roots.min { a, b in
+        if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty { return title }
+        return rootsInOrder.first?.displayName ?? "Empty Canvas"
+    }
+
+    /// The first tab of every tree, in the order the trees were started (tabs without a creation
+    /// time, from old files, in file order after them).
+    public var rootsInOrder: [BrowserNode] {
+        let ids = Set(nodes.map(\.id))
+        let roots = nodes.enumerated().filter { $0.element.parentID.map { !ids.contains($0) } ?? true }
+        return roots.sorted { a, b in
             switch (a.element.createdAt, b.element.createdAt) {
             case let (x?, y?) where x != y: x < y
             case (_?, nil): true
             case (nil, _?): false
             default: a.offset < b.offset
             }
-        }
-        guard let first else { return "Empty Canvas" }
-        return first.element.displayName
+        }.map(\.element)
     }
 
     /// Nothing worth keeping: no drawings, no groups, and only blank tabs.

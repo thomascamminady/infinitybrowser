@@ -1,9 +1,10 @@
 import CanvasCore
 import SwiftUI
 
-/// The bar above a page in focus mode, in the window's title bar: back to the canvas, the tab's
-/// place in its tree (parents, then the tab, then its children), and a new child tab. Like a
-/// browser's tab bar, but the tabs it shows are the ones this page is connected to.
+/// The bar above a page in focus mode, in the window's title bar (below the canvas bar when there
+/// is one). It shows where the page is: the canvas (back to it), the canvas's trees as colored
+/// chips, and, opened up inside the current tree's chip, the tab's place in it: its parents, the
+/// tab, then its children. Like a browser's tab groups, one level down from the canvas bar.
 struct FocusBar: View {
     @Bindable var store: CanvasStore
 
@@ -14,46 +15,43 @@ struct FocusBar: View {
             Button {
                 store.exitFocusMode()
             } label: {
-                Label("Canvas", systemImage: "infinity")
+                // Without a canvas bar, this is where the canvas's name shows.
+                Label(store.showsCanvasBar ? "Canvas" : store.displayName, systemImage: "infinity")
+                    .lineLimit(1)
                     .font(.system(size: 12, weight: .medium))
                     .padding(.horizontal, 8)
                     .frame(height: 22)
+                    .frame(maxWidth: 200)
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .background(Capsule().fill(Color.primary.opacity(0.07)))
-            .help("Show the canvas (\(shortcut("toggleFocusMode")), pinch in, or double-click the toolbar)")
+            .fixedSize(horizontal: true, vertical: false)
+            .help("Show the canvas (\(shortcut("toggleFocusMode")), pinch in, or double-click the tab)")
 
             if store.config.focusMode.showTreeBar, let path = store.focusPath {
                 Divider().frame(height: 14)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 2) {
-                        ForEach(path.ancestors) { node in
-                            chip(node, isCurrent: false)
-                            Image(systemName: "chevron.compact.right")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(.tertiary)
-                                .accessibilityHidden(true)
-                        }
-                        chip(path.current, isCurrent: true)
-                        if !path.children.isEmpty {
-                            Image(systemName: "arrow.turn.down.right")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(.tertiary)
-                                .padding(.leading, 6)
-                                .accessibilityLabel("Child tabs")
-                            ForEach(path.children.prefix(maxChildren)) { chip($0, isCurrent: false) }
-                            if path.children.count > maxChildren {
-                                Text("+\(path.children.count - maxChildren)")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 4)
+                ScrollViewReader { scroller in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 4) {
+                            let current = store.treeRoot(of: path.current.id)
+                            ForEach(store.trees) { tree in
+                                if tree.id == current {
+                                    currentTree(tree, path: path).id(tree.id)
+                                } else {
+                                    treeChip(tree).id(tree.id)
+                                }
                             }
                         }
+                        .animation(.snappy(duration: 0.2), value: path.children.map(\.id))
+                        .animation(.snappy(duration: 0.2), value: current(path))
                     }
-                    .animation(.snappy(duration: 0.2), value: path.children.map(\.id))
+                    .scrollBounceBehavior(.basedOnSize)
+                    .onChange(of: current(path)) { _, root in
+                        withAnimation(.snappy(duration: 0.2)) { scroller.scrollTo(root, anchor: .center) }
+                    }
+                    .onAppear { scroller.scrollTo(current(path), anchor: .center) }
                 }
-                .scrollBounceBehavior(.basedOnSize)
             }
 
             Spacer(minLength: 8)
@@ -71,7 +69,8 @@ struct FocusBar: View {
             .help("New child tab (\(shortcut("newChildTab")))")
             .accessibilityLabel("New child tab")
         }
-        .padding(.leading, store.focusBarLeadingInset)
+        // Below the canvas bar there are no traffic lights to make room for.
+        .padding(.leading, store.showsCanvasBar ? 12 : store.focusBarLeadingInset)
         .padding(.trailing, 10)
         .frame(maxWidth: .infinity)
         .frame(height: store.focusBarHeight)
@@ -83,14 +82,114 @@ struct FocusBar: View {
         .accessibilityLabel("Focus mode")
     }
 
-    private func chip(_ node: BrowserNode, isCurrent: Bool) -> some View {
+    private func current(_ path: (ancestors: [BrowserNode], current: BrowserNode, children: [BrowserNode])) -> UUID? {
+        store.treeRoot(of: path.current.id)
+    }
+
+    private func treeColor(_ hex: String?) -> Color { Color(nsColor: Theme.swatch(hex)) }
+
+    /// Another tree: a dot in its color and its name. Clicking it goes back to where you were in it.
+    private func treeChip(_ tree: TreeSummary) -> some View {
+        Button {
+            store.showTree(tree.id)
+        } label: {
+            HStack(spacing: 5) {
+                Circle().fill(treeColor(tree.color)).frame(width: 7, height: 7)
+                Text(tree.name).lineLimit(1).truncationMode(.tail)
+                if tree.tabCount > 1 {
+                    Text("\(tree.tabCount)").foregroundStyle(.tertiary).monospacedDigit()
+                }
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .frame(maxWidth: 160)
+            .background(Capsule().strokeBorder(treeColor(tree.color).opacity(0.45), lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .draggable(TabsDrag.payload(canvas: store.canvasID, tab: tree.id))
+        .contextMenu {
+            Button("Show Tree") { store.showTree(tree.id) }
+            moveMenu("Move Tree to Canvas", tab: tree.id)
+            Divider()
+            Button(tree.tabCount == 1 ? "Close Tab" : "Close Tree (\(tree.tabCount) Tabs)") {
+                store.closeNodes([tree.id], includingDescendants: true)
+            }
+        }
+        .help(tree.tabCount == 1 ? "\(tree.name) — drag onto a canvas tab to move it" : "\(tree.name) — \(tree.tabCount) tabs. Drag onto a canvas tab to move the tree.")
+        .accessibilityLabel("\(tree.name), tree with \(tree.tabCount) tabs")
+        .transition(.scale(scale: 0.8).combined(with: .opacity))
+    }
+
+    /// The tree the page is in, opened up: its first tab, the page's parents, the page, and its children.
+    private func currentTree(_ tree: TreeSummary, path: (ancestors: [BrowserNode], current: BrowserNode, children: [BrowserNode])) -> some View {
+        let isRoot = path.current.id == tree.id
+        return HStack(spacing: 2) {
+            if let root = isRoot ? path.current : path.ancestors.first {
+                chip(root, isCurrent: isRoot, dot: treeColor(tree.color))
+            }
+            if !isRoot {
+                ForEach(path.ancestors.dropFirst()) { node in
+                    separator
+                    chip(node, isCurrent: false)
+                }
+                separator
+                chip(path.current, isCurrent: true)
+            }
+            if !path.children.isEmpty {
+                Image(systemName: "arrow.turn.down.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .padding(.leading, 6)
+                    .accessibilityLabel("Child tabs")
+                ForEach(path.children.prefix(maxChildren)) { chip($0, isCurrent: false) }
+                if path.children.count > maxChildren {
+                    Text("+\(path.children.count - maxChildren)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
+                }
+            }
+        }
+        .padding(.horizontal, 3)
+        .frame(height: 26)
+        .background(Capsule().fill(treeColor(tree.color).opacity(0.16)))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Tree \(tree.name)")
+    }
+
+    /// The tab and its children to another canvas: the same choices as on the canvas.
+    @ViewBuilder private func moveMenu(_ title: String, tab: UUID) -> some View {
+        Menu(title) {
+            Button("New Canvas") { store.moveTabs([tab], to: .newCanvas) }
+            Button("New Private Canvas") { store.moveTabs([tab], to: .newPrivateCanvas) }
+            let others = (store.browser?.openCanvases ?? []).filter { $0.id != store.canvasID }
+            if !others.isEmpty { Divider() }
+            ForEach(others, id: \.id) { canvas in
+                Button(canvas.name) { store.moveTabs([tab], to: .canvas(canvas.id)) }
+            }
+        }
+    }
+
+    private var separator: some View {
+        Image(systemName: "chevron.compact.right")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.tertiary)
+            .accessibilityHidden(true)
+    }
+
+    private func chip(_ node: BrowserNode, isCurrent: Bool, dot: Color? = nil) -> some View {
         let highlighted = store.focusBarHighlight == node.id
-        let color = Color(nsColor: Theme.swatch(node.color ?? store.structure.colors[node.id]))
         return Button {
             if !isCurrent { store.switchFocusMode(to: node.id) }
         } label: {
             HStack(spacing: 5) {
-                Circle().fill(color).frame(width: 7, height: 7)
+                // Inside a tree only its first tab carries the tree's color; a tab colored on its own keeps its dot.
+                if let color = dot ?? node.color.map({ treeColor($0) }) {
+                    Circle().fill(color).frame(width: 7, height: 7)
+                }
                 Text(node.displayName)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -100,11 +199,16 @@ struct FocusBar: View {
             .padding(.horizontal, 8)
             .frame(height: 22)
             .frame(maxWidth: isCurrent ? 280 : 180)
-            .background(Capsule().fill(isCurrent ? Color.primary.opacity(0.1)
+            .background(Capsule().fill(isCurrent ? Color(nsColor: .windowBackgroundColor).opacity(0.9)
                     : highlighted ? Color.accentColor.opacity(0.28) : Color.clear))
+            .shadow(color: .black.opacity(isCurrent ? 0.12 : 0), radius: 1, y: 0.5)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .draggable(TabsDrag.payload(canvas: store.canvasID, tab: node.id))
+        .contextMenu {
+            moveMenu(dot != nil ? "Move Tree to Canvas" : "Move to Canvas", tab: node.id)
+        }
         .help(node.url)
         .accessibilityLabel(isCurrent ? "\(node.displayName), current tab" : node.displayName)
         .transition(.scale(scale: 0.6).combined(with: .opacity))

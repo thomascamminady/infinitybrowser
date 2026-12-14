@@ -49,18 +49,41 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
   layout direction, and with `"style": "elbow"` share one trunk like an org chart.
 - **Focus mode.** Press **F**, double-click a tab, press **⇧⌘\\**, or keep pinching out on a tab that
   fills the window: the page fills the window at 100%, like a tab in Safari, with a slim bar in the
-  title bar showing its parents and children. Nothing on the canvas gets in the way while you read.
+  title bar. Nothing on the canvas gets in the way while you read.
+- **Canvas › trees › tabs.** The focus bar shows where the page sits: the canvas (click to go back
+  to it), then every tree on the canvas as a chip in its tree color, named after its first tab. The
+  tree you're in opens up to show the page's parents, the page and its children, like a tab group.
+  Click another tree to jump back to the tab you last read there (⌃⌘← / ⌃⌘→ step through them).
+  Drag a tree chip, or any tab chip with its children, onto a canvas tab to move it to that canvas;
+  right-click one for Move to Canvas and Close Tree.
   When a page opens a new tab, the canvas **peeks** in for a moment so you see the tree grow, then
   the new tab fills the window. Pinch in (or ⇧⌘\\ again) to go back to the canvas.
 - **Get around the tree.** ⌥⌘↑ goes to a tab's parent, ⌥⌘↓ to its child, ⌥⌘← / ⌥⌘→ to its
   siblings, on the canvas and in focus mode. Right-click a tab ▸ **Go To** lists its parent,
   children and siblings, and ⌘K lists them first before you type.
-- **Windows are canvases.** File ▸ **New Window** (⌘N) starts a new canvas in its own window, and
-  *Open Link in New Window* opens a link in one. Window ▸ **Move Tab to New Window** takes a tab and
-  everything below it to a canvas of its own. Closing a window keeps its canvas under History ▸
-  **Recently Closed Windows** (an empty one is just deleted), and windows that were open when you
-  quit come back at launch. History and settings are shared by every window. The menus are named
-  and arranged as in Safari.
+- **Canvases are groups of tabs.** A window holds several canvases, each with its own tabs,
+  drawings and groups. File ▸ **New Canvas** (⌘N) adds one, and the **canvas bar** appears in the
+  title bar beside the traffic lights, one tab per canvas, like a browser's tab bar one level up.
+  Click a canvas tab to switch (or ⌃⇥ / ⌃⇧⇥, ⌘1 … ⌘9), double-click it to rename the canvas, drag
+  it to reorder or into another window's bar, and × closes it. Pages in the canvases behind keep
+  their place and go to sleep when idle.
+- **Sorting tabs into canvases.** Drag a tab up onto a canvas tab to move it there, with every tab
+  below it; drop it on **+** for a new canvas. Or right-click it ▸ **Move to Canvas** ▸ New Canvas,
+  New Private Canvas or any open canvas. Moved tabs keep their back/forward history and land beside
+  what's already there; the canvas they went to lights up while you stay where you are, so you can
+  sort one tab after another. *Open Link in New Canvas* opens a link in one.
+- **Windows and history.** Window ▸ **Move Canvas to New Window** gives a canvas a window of its
+  own, **Merge All Windows** brings them back together, and File ▸ **New Window** starts one.
+  Closing a canvas keeps it under History ▸ **Recently Closed Canvases** (an empty one is just
+  deleted), and the windows and canvases open when you quit come back at launch. History and
+  settings are shared by every canvas. The menus are named and arranged as in Safari.
+- **Private tabs and canvases.** File ▸ **New Private Tab** (⌥⇧⌘T, or *Open Link in New Private
+  Tab*) opens a tab with its own throwaway cookies and storage, marked with glasses and an indigo
+  header; links opened from it stay private. It's never saved: not in the canvas file, the history,
+  the search index or Passwords, so when you quit it's simply gone from the canvas while everything
+  else stays. **New Private Canvas** (⇧⌘N) is a whole canvas like that, tinted indigo in the canvas
+  bar and gone when you close it; tabs moved into it become private.
+  All private tabs share one session, which ends (signing you out) when the last one closes.
 - **Out of the way.** The chevron at the end of the toolbar (or View ▸ **Minimize Toolbar**, ⌃⌘T)
   shrinks it to a small button showing the current tool; click it to bring the toolbar back. The
   window has no title bar, so double-clicking the empty strip along the top does what double-clicking
@@ -127,12 +150,12 @@ Press **?** in the app for the full cheat sheet. Every shortcut can be changed i
 
 | Tabs | | Canvas | |
 |---|---|---|---|
-| New window (a new canvas) | ⌘N | Pan | scroll · space-drag · H |
+| New canvas · private canvas | ⌘N · ⇧⌘N | Pan | scroll · space-drag · H |
 | New tab · child tab | ⌘T · ⌥⌘T | | |
 | Open link as child | ⌘-click (⇧⌘-click to jump) | Zoom | pinch · ⌘-scroll · ⌘= / ⌘− |
 | **Focus mode** | F · ⇧⌘\\ · double-click a tab · pinch | Fit all / selection | ⇧1 · ⇧2 |
 | Go to parent · child | ⌥⌘↑ · ⌥⌘↓ | Walk the tree | ⌥ + arrows |
-| Go to previous · next sibling | ⌥⌘← · ⌥⌘→ | | |
+| Go to previous · next sibling | ⌥⌘← · ⌥⌘→ | Previous · next tree | ⌃⌘← · ⌃⌘→ |
 | Zoom to tab | ⌘↩ | Tidy up | ⌥⌘L |
 | Address bar | ⌘L | Grid / snap | G · ⇧⌘' |
 | Search tabs (titles and page text) | ⌘K | Show · hide minimap | M · ⇧⌘M |
@@ -140,7 +163,8 @@ Press **?** in the app for the full cheat sheet. Every shortcut can be changed i
 | Find in page · next · previous | ⌘F · ⌘G · ⇧⌘G | | |
 | Label tab | ⌥⌘N | Group / ungroup | ⌘G · ⇧⌘G (when not finding) |
 | Reopen closed tab | ⇧⌘T | Copy as Excalidraw | ⇧⌘C |
-| Close window (kept in History) | ⇧⌘W | | |
+| Close canvas (kept in History) | ⇧⌘W | Next · previous canvas | ⌃⇥ · ⌃⇧⇥ · ⌘1 … ⌘9 |
+| New private tab | ⌥⇧⌘T | | |
 | AutoFill password · Passwords | ⌥⌘A · ⌥⌘P | | |
 
 | Drawing | | Editing | |
@@ -177,7 +201,7 @@ setting and its default, documented inline. Delete anything you don't want to ch
 |---|---|
 | Config | `~/.config/infinitybrowser/config.json` |
 | Canvas | `~/Library/Containers/io.github.thomascamminady.InfinityBrowser/Data/Library/Application Support/InfinityBrowser/canvas.json` |
-| Other windows' canvases | `Canvases/<id>/canvas.json` next to it, each with its own backups and tab history; `Canvases.json` lists them by name and which were open |
+| Other canvases | `Canvases/<id>/canvas.json` next to it, each with its own backups and tab history; `Canvases.json` lists them by name and which were open. Private tabs and canvases are never written here. |
 | Backups, tab history | the `Backups` and `Sessions` folders next to it (File ▸ Show Canvas Data in Finder) |
 | Page text for search | `PageText.json` next to it; set `"browser": { "indexPageText": false }` to turn it off and delete it |
 | Saved passwords | `Passwords.vault` next to it, encrypted (AES-GCM). The key is the "Infinity Browser Passwords" item in your login keychain; builds that aren't signed get asked once after an update whether they may use it (choose Always Allow). Runs with `INFINITYBROWSER_DATA_DIR` keep the key in that folder instead |

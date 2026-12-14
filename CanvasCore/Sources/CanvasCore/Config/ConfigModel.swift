@@ -272,12 +272,16 @@ public struct AppConfig: Codable, Equatable, Sendable {
         ]
         /// Menu shortcuts. Use "" to remove one.
         public var menu: [String: String] = [
-            "newWindow": "cmd+n", "newTab": "cmd+t", "newChildTab": "cmd+opt+t", "openLocation": "cmd+l",
-            "closeWindow": "cmd+shift+w", "closeTab": "cmd+w", "reopenClosedTab": "cmd+shift+t",
-            "reopenClosedWindow": "", "moveTabToNewWindow": "", "detachTab": "",
+            "newCanvas": "cmd+n", "newPrivateCanvas": "cmd+shift+n", "newWindow": "", "newTab": "cmd+t",
+            "newPrivateTab": "cmd+opt+shift+t", "newChildTab": "cmd+opt+t", "openLocation": "cmd+l",
+            "closeCanvas": "cmd+shift+w", "closeWindow": "", "closeTab": "cmd+w", "reopenClosedTab": "cmd+shift+t",
+            "reopenClosedCanvas": "", "moveTabToNewCanvas": "", "detachTab": "",
+            "nextCanvas": "ctrl+tab", "previousCanvas": "ctrl+shift+tab", "moveCanvasToNewWindow": "", "mergeAllWindows": "",
+            "toggleCanvasBar": "",
             "stopLoading": "cmd+.", "reloadFromOrigin": "cmd+opt+r",
             "goToParent": "cmd+opt+up", "goToChild": "cmd+opt+down",
             "goToPreviousSibling": "cmd+opt+left", "goToNextSibling": "cmd+opt+right",
+            "goToPreviousTree": "cmd+ctrl+left", "goToNextTree": "cmd+ctrl+right",
             "findTab": "cmd+k", "importCanvas": "cmd+shift+o", "exportCanvas": "cmd+shift+e", "duplicate": "cmd+d",
             "back": "cmd+[", "forward": "cmd+]", "reload": "cmd+r", "focusTab": "cmd+return",
             "fillWindow": "cmd+opt+f", "toggleChildren": "cmd+opt+.", "nextTab": "cmd+shift+]",

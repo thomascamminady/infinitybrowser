@@ -85,18 +85,56 @@ extension CanvasStore {
         focusNode(id)
     }
 
-    /// Window ▸ Move Tab to New Window: the selected tabs (or the target tab) and every tab below
-    /// them move to a new window, keeping their places, links and back/forward history.
-    /// Drawings and groups stay where they are.
-    func moveToNewWindow(_ ids: [UUID]? = nil) {
+    enum CanvasTarget: Equatable {
+        case newCanvas, newPrivateCanvas
+        case canvas(String)
+    }
+
+    /// Tab ▸ Move to Canvas: the selected tabs (or the target tab) and every tab below them move to
+    /// a new or another open canvas, keeping their links and back/forward history (and their places,
+    /// in a new canvas). Drawings and groups stay where they are. Tabs moved into a private canvas
+    /// become private; private tabs stay private wherever they go.
+    func moveTabs(_ ids: [UUID]? = nil, to target: CanvasTarget) {
         let picked = ids ?? (selectedNodeIDs.isEmpty ? [targetNodeID].compactMap(\.self) : selectedNodeIDs)
-        guard !picked.isEmpty, let browser else { return }
+        guard !picked.isEmpty, let browser, target != .canvas(canvasID) else { return }
         let moving = tabsToMove(picked)
         canvas?.saveTabStates(for: moving, synchronously: true)
         var states: [UUID: Data] = [:]
-        for id in moving { if let data = tabStates.read(id) { states[id] = data } }
-        browser.newWindow(with: documentForMoving(moving, active: picked[0]), tabStates: states)
+        for id in moving { if let data = tabState(for: id) { states[id] = data } }
+        let moved = documentForMoving(moving, active: picked[0])
+        switch target {
+        case .newCanvas: guard browser.newCanvas(with: moved, tabStates: states) != nil else { return }
+        case .newPrivateCanvas: browser.newCanvas(with: moved, tabStates: states, isPrivate: true)
+        case let .canvas(id): browser.move(moved, tabStates: states, into: id)
+        }
         closeNodes(moving, remember: false)
+    }
+
+    /// Tabs moved in from another canvas land to the right of everything here, selected and in view.
+    func receive(_ moved: CanvasDocument, tabStates states: [UUID: Data]) {
+        guard let bounds = moved.nodes.map(\.frame).unionRect else { return }
+        let here = document.nodes.map(\.frame).unionRect
+        let origin = here.map { CGPoint(x: $0.maxX + config.layout.treeGap, y: $0.minY) } ?? bounds.origin
+        let offset = CGPoint(x: origin.x - bounds.minX, y: origin.y - bounds.minY)
+        let nodes = moved.nodes.map { node in
+            var node = node
+            node.frame = node.frame.translated(by: offset)
+            if isPrivateCanvas { node.isPrivate = true }
+            return node
+        }
+        perform("Move Tabs Here") { doc in doc.nodes.append(contentsOf: nodes) }
+        for (id, data) in states { writeTabState(data, for: id, synchronously: true) }
+        let ids = Set(nodes.map(\.id))
+        if isInFocusMode { exitFocusMode(animated: false) }
+        selection = ids
+        activeNodeID = moved.activeNodeID.flatMap { ids.contains($0) ? $0 : nil } ?? nodes.first?.id
+        // Shown next time this canvas is on screen (now, if it is in front of another window).
+        if let landed = nodes.map(\.frame).unionRect {
+            whenOnScreen { [weak self] in
+                guard let self else { return }
+                setCamera(fittingCamera(landed), animated: canvas?.window?.isVisible == true)
+            }
+        }
     }
 
     /// The tabs and everything below them.

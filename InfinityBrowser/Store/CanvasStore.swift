@@ -1,6 +1,7 @@
 import AppKit
 import CanvasCore
 import Observation
+import WebKit
 import UniformTypeIdentifiers
 
 /// The single source of truth for the canvas: tabs, annotations, camera, selection and tools.
@@ -65,8 +66,14 @@ final class CanvasStore {
     internal(set) var focusModeTabID: UUID?
     /// A child just opened in the background while in focus mode, briefly highlighted in the tree bar.
     var focusBarHighlight: UUID?
+    /// The tab last shown in each tree (by its first tab), to go back to when switching trees.
+    @ObservationIgnored var lastTabInTree: [UUID: UUID] = [:]
     /// Height of the focus mode bar (the window's title bar) and the room the traffic lights need.
     var focusBarHeight: CGFloat = 32
+    /// The window shows its canvas bar (more than one canvas, or always), in the title bar row.
+    private(set) var showsCanvasBar = false
+    /// The canvas bar takes the title bar row; the focus bar and the toolbar go below it.
+    var canvasBarHeight: CGFloat { showsCanvasBar ? focusBarHeight : 0 }
     var focusBarLeadingInset: CGFloat = 80
     @ObservationIgnored var preFocusCamera: Camera?
     @ObservationIgnored var pendingPeek: DispatchWorkItem?
@@ -82,6 +89,11 @@ final class CanvasStore {
     private(set) var keyBindings = KeyBindings(AppConfig.default.keyboard)
 
     @ObservationIgnored weak var canvas: CanvasView?
+    /// The canvas's view, kept while the canvas is open: switching to another canvas in the window
+    /// takes it off screen but keeps its pages.
+    @ObservationIgnored var keptCanvas: CanvasView?
+    /// Waiting for the canvas to be on screen with a size (see `whenOnScreen`).
+    @ObservationIgnored private var afterLayout: [@MainActor () -> Void] = []
     @ObservationIgnored weak var minimap: MinimapNSView?
     /// With `minimap.visibility: "auto"`: whether anything lies outside the window.
     private(set) var minimapNeeded = false
@@ -116,6 +128,12 @@ final class CanvasStore {
     private(set) var canvasName = ""
     /// The window is gone: nothing more is written, so a deleted canvas stays deleted.
     @ObservationIgnored var isClosed = false
+    /// A private canvas: all its tabs are private, and it never touches the disk.
+    let isPrivateCanvas: Bool
+    /// Private tabs' back/forward lists, kept in memory only.
+    @ObservationIgnored private var privateTabStates: [UUID: Data] = [:]
+    /// Cookies and storage for a store without a browser (tests).
+    @ObservationIgnored private var ownPrivateDataStore: WKWebsiteDataStore?
     var canvasID: String { environment.canvasID }
     /// Newest first; refreshed after a backup is written, not on every menu build.
     private(set) var backups: [DocumentStorage.Backup] = []
@@ -124,9 +142,13 @@ final class CanvasStore {
     var gridSize: CGFloat { config.grid.size }
     var zoomRange: ClosedRange<CGFloat> { config.camera.minZoom ... max(config.camera.maxZoom, config.camera.minZoom) }
 
+    /// - Parameters:
+    ///   - isPrivate: a private canvas: every tab in it is private, and nothing of it is ever written.
+    ///   - startingWith: tabs handed over from another canvas, instead of what is on disk.
     init(environment: AppEnvironment = .current, settings: ConfigStore? = nil, history: SharedHistory? = nil,
-         passwords: PasswordStore? = nil) {
+         passwords: PasswordStore? = nil, isPrivate: Bool = false, startingWith handedOver: CanvasDocument? = nil) {
         self.environment = environment
+        isPrivateCanvas = isPrivate
         let settings = settings ?? ConfigStore(fileURL: environment.configURL)
         self.settings = settings
         sharedHistory = history ?? SharedHistory(directory: environment.dataDirectory, settings: settings)
@@ -140,25 +162,30 @@ final class CanvasStore {
         tabStates = TabStateStore(directory: storage.sessionDirectory)
 
         var startNotices: [Notice] = []
-        let loaded: CanvasDocument
-        switch storage.load() {
-        case let .loaded(doc):
-            loaded = doc
-        case .fresh:
-            // A new window starts empty; only the very first canvas gets the welcome tab.
-            loaded = environment.canvasID == CanvasLibrary.mainID ? Self.welcomeDocument() : CanvasDocument()
-        case let .recovered(doc, backup, damaged):
-            loaded = doc
-            let when = (storage.backups().first { $0.url == backup }?.date ?? Date()).formatted(date: .abbreviated, time: .shortened)
-            startNotices.append(Notice(kind: .warning, title: "Restored your canvas from a backup",
-                                       message: damaged == nil ? "The canvas file was missing, so the snapshot from \(when) was loaded."
-                                           : "The canvas file couldn't be read, so the snapshot from \(when) was loaded. The damaged file was kept.",
-                                       action: damaged.map { .reveal($0) }))
-        case let .unrecoverable(damaged):
-            loaded = Self.welcomeDocument()
-            startNotices.append(Notice(kind: .error, title: "Couldn't read your canvas",
-                                       message: "The file is damaged and there is no backup yet. It was kept, so nothing is lost.",
-                                       action: damaged.map { .reveal($0) }))
+        var loaded: CanvasDocument
+        if isPrivate || handedOver != nil {
+            loaded = handedOver ?? CanvasDocument()
+            if isPrivate { for i in loaded.nodes.indices { loaded.nodes[i].isPrivate = true } }
+        } else {
+            switch storage.load() {
+            case let .loaded(doc):
+                loaded = doc
+            case .fresh:
+                // A new window starts empty; only the very first canvas gets the welcome tab.
+                loaded = environment.canvasID == CanvasLibrary.mainID ? Self.welcomeDocument() : CanvasDocument()
+            case let .recovered(doc, backup, damaged):
+                loaded = doc
+                let when = (storage.backups().first { $0.url == backup }?.date ?? Date()).formatted(date: .abbreviated, time: .shortened)
+                startNotices.append(Notice(kind: .warning, title: "Restored your canvas from a backup",
+                                           message: damaged == nil ? "The canvas file was missing, so the snapshot from \(when) was loaded."
+                                               : "The canvas file couldn't be read, so the snapshot from \(when) was loaded. The damaged file was kept.",
+                                           action: damaged.map { .reveal($0) }))
+            case let .unrecoverable(damaged):
+                loaded = Self.welcomeDocument()
+                startNotices.append(Notice(kind: .error, title: "Couldn't read your canvas",
+                                           message: "The file is damaged and there is no backup yet. It was kept, so nothing is lost.",
+                                           action: damaged.map { .reveal($0) }))
+            }
         }
         document = loaded
         camera = loaded.camera
@@ -174,7 +201,7 @@ final class CanvasStore {
         applyConfigDefaults(config)
         let keep = Set(loaded.nodes.map(\.id) + loaded.closedTabs.flatMap { $0.nodes.map(\.id) })
         let states = tabStates
-        DispatchQueue.global(qos: .utility).async { states.prune(keeping: keep) }
+        if !isPrivate { DispatchQueue.global(qos: .utility).async { states.prune(keeping: keep) } }
         loadPageText()
     }
 
@@ -238,8 +265,8 @@ final class CanvasStore {
     /// Where the floating toolbar ends, from the top of the window (0 without one).
     /// The toolbar is 44 points tall, 32 minimized, 10 points below the top.
     var toolbarBottom: CGFloat {
-        guard config.appearance.showToolbar else { return 0 }
-        return toolbarCollapsed ? 42 : 54
+        guard config.appearance.showToolbar else { return canvasBarHeight }
+        return canvasBarHeight + (toolbarCollapsed ? 42 : 54)
     }
 
     /// Minimizes the toolbar to a small button, or brings it back, in every window and at the next launch.
@@ -357,7 +384,7 @@ final class CanvasStore {
     // MARK: Tabs
 
     @discardableResult
-    func addNode(url: String, parent: UUID? = nil, frame: CGRect? = nil, select: Bool = true) -> UUID {
+    func addNode(url: String, parent: UUID? = nil, frame: CGRect? = nil, select: Bool = true, isPrivate makePrivate: Bool = false) -> UUID {
         if let parent, node(parent) != nil, frame == nil {
             return openChild(of: parent, url: url, focus: select ? .reveal : .background) ?? parent
         }
@@ -370,7 +397,9 @@ final class CanvasStore {
             let preferred = CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height)
             target = document.freeFrame(near: preferred, spacing: config.layout.siblingGap / 2)
         }
-        let node = BrowserNode(parentID: parent, frame: target, url: url, pageZoom: config.tabs.defaultPageZoom, createdAt: Date())
+        let isPrivate = makePrivate || isPrivateCanvas || parent.map(isPrivate) == true
+        let node = BrowserNode(parentID: parent, frame: target, url: url, pageZoom: config.tabs.defaultPageZoom, createdAt: Date(),
+                               isPrivate: isPrivate)
         perform("New Tab") { doc in
             if let parent, let index = doc.nodeIndex(parent) { doc.nodes[index].isCollapsed = false }
             doc.nodes.append(node)
@@ -383,9 +412,10 @@ final class CanvasStore {
     }
 
     /// Creates an empty tab in the middle of the screen and focuses its address field.
-    func newTab() {
+    /// File ▸ New Tab, or New Private Tab.
+    func newTab(isPrivate: Bool = false) {
         tool = .select
-        let id = addNode(url: config.browser.newTabURL)
+        let id = addNode(url: config.browser.newTabURL, isPrivate: isPrivate)
         if focusModeTabID != nil {
             focusModeOpened(id, parent: nil, background: false)
         } else {
@@ -399,12 +429,12 @@ final class CanvasStore {
     /// Opens `url` as a child of `parent` (⌘-clicked links, target=_blank, New Child Tab).
     /// Placement, auto-layout, animation and camera behaviour come from the `spawn` settings.
     @discardableResult
-    func openChild(of parentID: UUID, url: String, focus: SpawnFocus, at frame: CGRect? = nil) -> UUID? {
+    func openChild(of parentID: UUID, url: String, focus: SpawnFocus, at frame: CGRect? = nil, isPrivate makePrivate: Bool = false) -> UUID? {
         guard let parent = node(parentID) else { return nil }
         let planner = spawnPlanner
         let size = frame?.size ?? planner.childSize(parent: parent.frame, defaultSize: config.tabs.defaultSize)
         var child = BrowserNode(parentID: parentID, frame: frame ?? planner.frame(forChildOf: parentID, size: size, in: document),
-                                url: url, pageZoom: parent.pageZoom, createdAt: Date())
+                                url: url, pageZoom: parent.pageZoom, createdAt: Date(), isPrivate: makePrivate || isPrivate(parentID))
 
         var layoutTargets: [UUID: CGRect] = [:]
         if config.spawn.autoLayout != .off, frame == nil {
@@ -471,8 +501,11 @@ final class CanvasStore {
             doomed.contains(focused) ? .some(document.ancestors(of: focused).first { !doomed.contains($0) }) : nil
         }
         let limit = remember ? config.persistence.rememberClosedTabs : 0
-        let action = remember ? (doomed.count == 1 ? "Close Tab" : "Close Tabs") : "Move to New Window"
+        let action = remember ? (doomed.count == 1 ? "Close Tab" : "Close Tabs") : "Move to Canvas"
+        let closesPrivateTabs = doomed.contains(where: isPrivate)
         perform(action) { $0.close(doomed, remember: limit) }
+        for id in doomed { privateTabStates[id] = nil }
+        if closesPrivateTabs { browser?.endPrivateSessionIfUnused() }
         selection.subtract(doomed)
         if let active = activeNodeID, doomed.contains(active) { activeNodeID = nil }
         if let focusFallback {
@@ -703,7 +736,8 @@ final class CanvasStore {
             for node in doc.nodes where selected.contains(node.id) {
                 let preferred = node.frame.translated(by: CGPoint(x: 0, y: node.frame.height + gap))
                 let copy = BrowserNode(parentID: node.parentID, frame: doc.freeFrame(near: preferred, spacing: gap),
-                                       url: node.url, title: node.title, pageZoom: node.pageZoom, createdAt: Date())
+                                       url: node.url, title: node.title, pageZoom: node.pageZoom, createdAt: Date(),
+                                       isPrivate: node.isPrivate || isPrivateCanvas)
                 doc.nodes.append(copy)
                 newIDs.insert(copy.id)
             }
@@ -744,13 +778,13 @@ final class CanvasStore {
         doc.camera = preFocusCamera.flatMap { focusModeTabID == nil ? nil : $0 } ?? camera
         doc.activeNodeID = activeNodeID
         doc.focusModeTabID = focusModeTabID
-        return doc
+        return doc.withoutPrivateTabs()
     }
 
     /// Coalesces saves: at most one pending write, `persistence.autosaveDelay` after the first change.
     /// Encoding and writing happen on a background queue.
     func scheduleSave() {
-        guard !saveScheduled, !isClosed else { return }
+        guard !saveScheduled, !isClosed, !isPrivateCanvas else { return }
         saveScheduled = true
         let delay = config.persistence.autosaveDelay
         Task { [weak self] in
@@ -762,7 +796,7 @@ final class CanvasStore {
     }
 
     private func saveInBackground() {
-        guard !isClosed else { return }
+        guard !isClosed, !isPrivateCanvas else { return }
         saveQueue.save(documentForSaving, to: currentStorage) { [weak self] result in
             switch result {
             case .success(nil): break
@@ -776,7 +810,7 @@ final class CanvasStore {
 
     /// Saves synchronously (on quit), including every open tab's history.
     func saveNow() {
-        guard !isClosed else { return }
+        guard !isClosed, !isPrivateCanvas else { return }
         canvas?.saveTabStates(for: nil, synchronously: true)
         savePageText(synchronously: true)
         saveHistory(synchronously: true)
@@ -789,11 +823,71 @@ final class CanvasStore {
 
     func writeTabState(_ data: Data, for id: UUID, synchronously: Bool = false) {
         guard !isClosed else { return }
+        if isPrivate(id) { privateTabStates[id] = data; return }
         saveQueue.writeTabState(data, for: id, store: tabStates, synchronously: synchronously)
     }
 
+    /// A tab's back/forward list: in memory for a private tab, else from disk.
+    func tabState(for id: UUID) -> Data? {
+        privateTabStates[id] ?? (isPrivate(id) ? nil : tabStates.read(id))
+    }
+
+    // MARK: Private browsing
+
+    /// Whether a tab browses privately (and is never written to disk).
+    func isPrivate(_ id: UUID) -> Bool { isPrivateCanvas || node(id)?.isPrivate == true }
+
+    /// The canvas's name in its tab and in menus.
+    var displayName: String {
+        if document.title?.isEmpty == false || !document.nodes.isEmpty, !canvasName.isEmpty { return canvasName }
+        return isPrivateCanvas ? "Private Canvas" : "New Canvas"
+    }
+
+    /// Renaming a canvas tab; an empty name goes back to naming it after its first tree.
+    func renameCanvas(_ title: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let new: String? = trimmed.isEmpty ? nil : trimmed
+        guard new != document.title else { return }
+        perform("Rename Canvas") { $0.title = new }
+    }
+
+    func setCanvasBarShown(_ shown: Bool) {
+        guard shown != showsCanvasBar else { return }
+        showsCanvasBar = shown
+        canvas?.needsLayout = true
+    }
+
+    /// Runs `work` once the canvas is on screen and laid out: placing a new tab or fitting the
+    /// camera needs the window's size, which a canvas that was just switched to doesn't have yet.
+    func whenOnScreen(_ work: @escaping @MainActor () -> Void) {
+        if let canvas, canvas.window != nil, canvas.bounds.width > 0 {
+            DispatchQueue.main.async { work() }
+        } else {
+            afterLayout.append(work)
+        }
+    }
+
+    /// The canvas view was laid out in a window.
+    func canvasDidLayout() {
+        guard !afterLayout.isEmpty else { return }
+        let work = afterLayout
+        afterLayout = []
+        DispatchQueue.main.async { work.forEach { $0() } }
+    }
+
+    var hasPrivateTabs: Bool { isPrivateCanvas || document.nodes.contains(where: \.isPrivate) }
+
+    /// The cookies and storage private tabs share while any is open, never written to disk.
+    var privateDataStore: WKWebsiteDataStore {
+        if let browser { return browser.privateDataStore() }
+        if let ownPrivateDataStore { return ownPrivateDataStore }
+        let store = WKWebsiteDataStore.nonPersistent()
+        ownPrivateDataStore = store
+        return store
+    }
+
     func writeFile(_ data: Data, to url: URL, synchronously: Bool) {
-        guard !isClosed else { return }
+        guard !isClosed, !isPrivateCanvas else { return }
         saveQueue.write(data, to: url, synchronously: synchronously)
     }
 
@@ -829,7 +923,7 @@ final class CanvasStore {
     func importDocument() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json, Self.excalidrawType]
-        panel.message = "Choose an exported canvas to open in a new window, or an Excalidraw drawing to add to this canvas."
+        panel.message = "Choose an exported canvas to open as a new canvas, or an Excalidraw drawing to add to this canvas."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         importFile(url)
     }
@@ -840,7 +934,7 @@ final class CanvasStore {
             if Excalidraw.looksLikeScene(String(decoding: data.prefix(400), as: UTF8.self)) {
                 insert(try Excalidraw.parse(data), at: target ?? camera.worldCenter(viewSize: viewSize), actionName: "Import Excalidraw")
             } else if let browser {
-                browser.newWindow(with: try DocumentStorage.decode(data))
+                browser.newCanvas(with: try DocumentStorage.decode(data))
             } else {
                 replaceDocument(with: try DocumentStorage.decode(data), actionName: "Import Canvas")
             }
@@ -987,6 +1081,16 @@ struct TreeStructure {
         }
         return false
     }
+}
+
+/// A tree on the canvas, as the focus bar shows it.
+struct TreeSummary: Identifiable, Equatable {
+    /// Its first tab.
+    let id: UUID
+    let name: String
+    /// Palette hex.
+    let color: String?
+    let tabCount: Int
 }
 
 struct Notice: Identifiable, Equatable {

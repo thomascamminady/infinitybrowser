@@ -96,10 +96,12 @@ enum StartPage {
 }
 
 /// A tab's page. Its context menu uses Safari's words for what each item does here: "Open Link in
-/// New Tab" opens a child tab next to this one, "Open Link in New Window" a new canvas.
+/// New Tab" opens a child tab next to this one, "Open Link in New Canvas" a new canvas, and "Open
+/// Link in New Private Tab" a private child tab.
 final class BrowserWebView: WKWebView {
-    /// Set by "Open Link in New Window" until WebKit asks for the new web view.
-    var nextPopupOpensWindow = false
+    enum PopupDestination { case newCanvas, privateTab }
+    /// Set by the extra menu items until WebKit asks for the new web view.
+    var nextPopup: PopupDestination?
 
     private static let newTabTitles = [
         "WKMenuItemIdentifierOpenLinkInNewWindow": "Open Link in New Tab",
@@ -114,18 +116,25 @@ final class BrowserWebView: WKWebView {
             if let id = item.identifier?.rawValue, let title = Self.newTabTitles[id] { item.title = title }
         }
         guard let index = menu.items.firstIndex(where: { $0.identifier?.rawValue == "WKMenuItemIdentifierOpenLinkInNewWindow" }) else { return }
-        let item = NSMenuItem(title: "Open Link in New Window", action: #selector(openLinkInNewWindow(_:)), keyEquivalent: "")
-        item.target = self
-        item.representedObject = menu.items[index]
-        menu.insertItem(item, at: index + 1)
+        let original = menu.items[index]
+        for (offset, (title, selector)) in [("Open Link in New Private Tab", #selector(openLinkInPrivateTab(_:))),
+                                            ("Open Link in New Canvas", #selector(openLinkInNewCanvas(_:)))].enumerated() {
+            let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
+            item.target = self
+            item.representedObject = original
+            menu.insertItem(item, at: index + 1 + offset)
+        }
     }
 
-    /// Runs WebKit's own "open in new window" so it hands over the link, flagged to become a window.
-    @objc private func openLinkInNewWindow(_ sender: NSMenuItem) {
+    @objc private func openLinkInNewCanvas(_ sender: NSMenuItem) { openLink(from: sender, in: .newCanvas) }
+    @objc private func openLinkInPrivateTab(_ sender: NSMenuItem) { openLink(from: sender, in: .privateTab) }
+
+    /// Runs WebKit's own "open in new window" so it hands over the link, flagged for where it goes.
+    private func openLink(from sender: NSMenuItem, in destination: PopupDestination) {
         guard let original = sender.representedObject as? NSMenuItem, let action = original.action else { return }
-        nextPopupOpensWindow = true
+        nextPopup = destination
         NSApp.sendAction(action, to: original.target, from: original)
         // WebKit asks right away; don't let a stale flag catch a later popup.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.nextPopupOpensWindow = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.nextPopup = nil }
     }
 }

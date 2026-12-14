@@ -19,6 +19,7 @@ extension CanvasStore {
         activeNodeID = id
         canvas?.bringToFront(id)
         focusModeTabID = id
+        rememberInTree(id)
         canvas?.focusModeDidChange(from: nil, to: id, exitCamera: nil, animated: animated)
         announce("Focus mode: \(node(id)?.displayName ?? "tab")")
         scheduleSave()
@@ -66,6 +67,7 @@ extension CanvasStore {
         selection = [id]
         activeNodeID = id
         focusModeTabID = id
+        rememberInTree(id)
         if focusBarHighlight == id { focusBarHighlight = nil }
         canvas?.focusModeSwitched(from: old, to: id)
         announce(node(id)?.displayName ?? "Tab")
@@ -111,6 +113,56 @@ extension CanvasStore {
     func cancelPeek() {
         pendingPeek?.cancel()
         pendingPeek = nil
+    }
+
+    // MARK: Trees
+
+    /// The canvas's trees for the focus bar, in the order they were started, each named after its
+    /// first tab and drawn in its color.
+    var trees: [TreeSummary] {
+        let structure = structure
+        var counts: [UUID: Int] = [:]
+        for node in document.nodes { counts[structure.rootByID[node.id] ?? node.id, default: 0] += 1 }
+        return document.rootsInOrder.map { root in
+            TreeSummary(id: root.id, name: root.displayName, color: root.color ?? structure.colors[root.id], tabCount: counts[root.id] ?? 1)
+        }
+    }
+
+    /// The tree a tab belongs to (its first tab).
+    func treeRoot(of id: UUID) -> UUID? {
+        guard node(id) != nil else { return nil }
+        return structure.rootByID[id] ?? id
+    }
+
+    /// Clicking a tree in the focus bar (or ⌃⌘← / ⌃⌘→): back to the tab last shown in that tree,
+    /// or its first tab. In focus mode it fills the window; on the canvas the camera goes there.
+    func showTree(_ root: UUID) {
+        let remembered = lastTabInTree[root].flatMap { treeRoot(of: $0) == root ? $0 : nil }
+        let target = remembered ?? root
+        if isInFocusMode {
+            switchFocusMode(to: target)
+        } else {
+            selection = [target]
+            activeNodeID = target
+            focusNode(target)
+            rememberInTree(target)
+        }
+    }
+
+    /// Tab ▸ Go to Next Tree / Previous Tree, wrapping around.
+    func goToTree(offset: Int) {
+        let trees = trees
+        guard !trees.isEmpty else { return }
+        let current = (focusModeTabID ?? targetNodeID).flatMap(treeRoot(of:))
+        guard let index = current.flatMap({ root in trees.firstIndex { $0.id == root } }) else {
+            return showTree(trees[offset >= 0 ? 0 : trees.count - 1].id)
+        }
+        guard trees.count > 1 else { return NSSound.beep() }
+        showTree(trees[((index + offset) % trees.count + trees.count) % trees.count].id)
+    }
+
+    func rememberInTree(_ id: UUID) {
+        if let root = treeRoot(of: id) { lastTabInTree[root] = id }
     }
 
     /// The focused tab's ancestors (root first), and its children, for the tree bar.

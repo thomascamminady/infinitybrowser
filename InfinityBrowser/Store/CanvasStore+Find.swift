@@ -157,12 +157,17 @@ extension CanvasStore {
     }
 
     func savePageText(synchronously: Bool) {
-        guard pageTextDirty, config.browser.indexPageText else { return }
+        guard pageTextDirty, config.browser.indexPageText, !isPrivateCanvas else { return }
         pageTextDirty = false
         pageTextSave?.cancel()
         // Keep closed tabs' text too, so a reopened tab is still findable.
-        pageText.prune(keeping: Set(document.nodes.map(\.id) + document.closedTabs.flatMap { $0.nodes.map(\.id) }))
-        guard let data = try? JSONEncoder().encode(pageText) else { return }
+        let closed = document.closedTabs.flatMap(\.nodes)
+        pageText.prune(keeping: Set(document.nodes.map(\.id) + closed.map(\.id)))
+        // Private tabs are searchable while open, but their text never reaches the disk.
+        var saved = pageText
+        let hidden = document.privateTabIDs.union(closed.filter(\.isPrivate).map(\.id))
+        if !hidden.isEmpty { saved.prune(keeping: Set(document.nodes.map(\.id) + closed.map(\.id)).subtracting(hidden)) }
+        guard let data = try? JSONEncoder().encode(saved) else { return }
         writeFile(data, to: pageTextURL, synchronously: synchronously)
     }
 

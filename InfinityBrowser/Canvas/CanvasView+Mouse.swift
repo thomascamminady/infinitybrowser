@@ -255,6 +255,10 @@ extension CanvasView {
         let screen = convert(event.locationInWindow, from: nil)
         let world = store.camera.toWorld(screen)
         lastMouseLocation = screen
+        if case let .moving(_, _, ids) = interaction, canvasBarDropTarget(at: screen, moving: ids) != nil {
+            NSCursor.dragCopy.set()
+            return
+        }
         autoscrollIfNeeded(screen)
 
         switch interaction {
@@ -295,8 +299,12 @@ extension CanvasView {
             window?.invalidateCursorRects(for: self)
         }
         switch finished {
-        case let .moving(_, before, _):
-            store.commit("Move", from: before)
+        case let .moving(_, before, ids):
+            if let target = canvasBarDropTarget(at: convert(event.locationInWindow, from: nil), moving: ids) {
+                dropOnCanvasBar(target, moving: ids, before: before)
+            } else {
+                store.commit("Move", from: before)
+            }
         case let .resizing(_, _, _, _, before):
             store.commit("Resize", from: before)
         case .drawing:
@@ -601,8 +609,36 @@ extension CanvasView {
 
     /// Double-clicking the top of the window does what double-clicking a title bar does.
     func zoomWindowLikeTitleBar() {
-        guard let window else { return }
-        switch TitleBarDoubleClick.current {
+        if let window { TitleBarDoubleClick.current.perform(on: window) }
+    }
+
+    /// Tabs dragged up onto the canvas bar: the canvas tab (or + button) they would move to.
+    /// Over it the tabs wait where they are instead of following the pointer.
+    func canvasBarDropTarget(at screen: CGPoint, moving ids: Set<UUID>) -> CanvasDropTarget? {
+        guard ids.contains(where: { store.node($0) != nil }) else { return nil }
+        let target = store.browser?.canvasDropTarget(at: screen, from: store.canvasID)
+        store.browser?.setDropTarget(target, from: store.canvasID)
+        return target
+    }
+
+    /// Let go over the canvas bar: the tabs go back to where they were picked up (so undo in the
+    /// other canvas brings them back there) and move, with the tabs below them, to that canvas.
+    func dropOnCanvasBar(_ target: CanvasDropTarget, moving ids: Set<UUID>, before: CanvasDocument) {
+        store.browser?.setDropTarget(nil, from: store.canvasID)
+        var tabs = ids.filter { store.node($0) != nil }.sorted { $0.uuidString < $1.uuidString }
+        if let active = store.activeNodeID, let i = tabs.firstIndex(of: active) { tabs.swapAt(0, i) }
+        store.document = before
+        store.documentDidChange()
+        switch target {
+        case .newCanvas: store.moveTabs(tabs, to: .newCanvas)
+        case let .canvas(id): store.moveTabs(tabs, to: .canvas(id))
+        }
+    }
+}
+
+extension TitleBarDoubleClick {
+    func perform(on window: NSWindow) {
+        switch self {
         case .zoom: window.performZoom(nil)
         case .minimize: window.performMiniaturize(nil)
         case .nothing: break

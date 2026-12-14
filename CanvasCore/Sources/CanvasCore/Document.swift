@@ -22,6 +22,9 @@ public struct BrowserNode: Codable, Equatable, Identifiable, Sendable {
     /// WebKit page zoom (1 = 100%).
     public var pageZoom: CGFloat
     public var createdAt: Date?
+    /// A private tab browses with its own throwaway cookies and storage, and it is never written to
+    /// disk: not in the canvas file, its history, or the search index. Never encoded.
+    public var isPrivate = false
 
     public init(
         id: UUID = UUID(),
@@ -33,8 +36,10 @@ public struct BrowserNode: Codable, Equatable, Identifiable, Sendable {
         color: String? = nil,
         pageZoom: CGFloat = 1,
         createdAt: Date? = nil,
-        label: String? = nil
+        label: String? = nil,
+        isPrivate: Bool = false
     ) {
+        self.isPrivate = isPrivate
         self.id = id
         self.parentID = parentID
         self.frame = frame
@@ -233,6 +238,8 @@ public struct CanvasDocument: Codable, Equatable, Sendable {
     public var groups: [TabGroup]
     /// The tab shown in focus mode when the canvas was saved, if any.
     public var focusModeTabID: UUID?
+    /// The name the user gave the canvas; without one it is named after its first tree.
+    public var title: String?
 
     public init(
         version: Int = CanvasDocument.currentVersion,
@@ -252,7 +259,7 @@ public struct CanvasDocument: Codable, Equatable, Sendable {
         self.groups = groups
     }
 
-    private enum CodingKeys: String, CodingKey { case version, nodes, annotations, camera, activeNodeID, closedTabs, groups, focusModeTabID }
+    private enum CodingKeys: String, CodingKey { case version, nodes, annotations, camera, activeNodeID, closedTabs, groups, focusModeTabID, title }
 
     /// Lossy: a damaged tab or drawing is skipped instead of failing the whole file.
     public init(from decoder: Decoder) throws {
@@ -265,6 +272,7 @@ public struct CanvasDocument: Codable, Equatable, Sendable {
         closedTabs = (try? c.decodeIfPresent(LossyArray<ClosedTabs>.self, forKey: .closedTabs))?.elements ?? []
         groups = (try? c.decodeIfPresent(LossyArray<TabGroup>.self, forKey: .groups))?.elements ?? []
         focusModeTabID = try? c.decodeIfPresent(UUID.self, forKey: .focusModeTabID)
+        title = try? c.decodeIfPresent(String.self, forKey: .title)
         version = max(version, CanvasDocument.currentVersion)
     }
 
@@ -355,6 +363,30 @@ public struct ClosedTabs: Codable, Equatable, Sendable {
 }
 
 public extension CanvasDocument {
+    var privateTabIDs: Set<UUID> { Set(nodes.lazy.filter(\.isPrivate).map(\.id)) }
+
+    /// The canvas as it may be written: private tabs left out, open or recently closed. Their
+    /// children move up to the nearest tab that stays, as when a tab is closed.
+    func withoutPrivateTabs() -> CanvasDocument {
+        let hidden = privateTabIDs
+        guard !hidden.isEmpty || closedTabs.contains(where: { $0.nodes.contains(where: \.isPrivate) }) else { return self }
+        var doc = self
+        doc.removeNodes(hidden)
+        if let active = doc.activeNodeID, hidden.contains(active) { doc.activeNodeID = nil }
+        if let focused = doc.focusModeTabID, hidden.contains(focused) { doc.focusModeTabID = nil }
+        doc.closedTabs = doc.closedTabs.compactMap { entry in
+            let kept = entry.nodes.filter { !$0.isPrivate }
+            guard !kept.isEmpty else { return nil }
+            let keptIDs = Set(kept.map(\.id))
+            var entry = entry
+            entry.nodes = kept
+            entry.adoptedChildren = entry.adoptedChildren.filter { keptIDs.contains($0.value) && !hidden.contains($0.key) }
+            entry.groupOf = entry.groupOf.filter { keptIDs.contains($0.key) }
+            return entry
+        }
+        return doc
+    }
+
     /// Closes `ids`, remembering them (and which open children they had) for `reopenLastClosed`.
     mutating func close(_ ids: Set<UUID>, remember limit: Int, now: Date = Date()) {
         guard !ids.isEmpty else { return }

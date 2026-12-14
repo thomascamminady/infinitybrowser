@@ -6,17 +6,24 @@ import WebKit
 @main
 struct InfinityBrowserApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var browser = Browser()
+    @State private var browser: Browser
+
+    init() {
+        let browser = Browser()
+        _browser = State(initialValue: browser)
+        AppDelegate.launchingBrowser = browser
+    }
 
     var body: some Scene {
-        // One window per canvas. The value is the canvas id, so SwiftUI never opens two windows on
-        // the same canvas.
-        WindowGroup(id: "canvas", for: String.self) { $canvasID in
-            CanvasWindow(browser: browser, canvasID: canvasID)
+        // The value is the window's id; each window shows its canvases as tabs (see `BrowserWindow`).
+        WindowGroup(id: "canvas", for: String.self) { $windowID in
+            CanvasWindow(browser: browser, windowID: windowID)
                 .onAppear { appDelegate.browser = browser }
         } defaultValue: {
-            browser.launchCanvasID
+            browser.launchWindowID
         }
+        // The browser reopens its windows itself, with their canvases (see `CanvasLibrary.windows`).
+        .restorationBehavior(.disabled)
         .windowStyle(.hiddenTitleBar)
         .windowToolbarStyle(.unifiedCompact)
         .defaultSize(width: 1440, height: 900)
@@ -31,28 +38,43 @@ struct InfinityBrowserApp: App {
     }
 }
 
-/// A window and its canvas.
+/// A window: the canvas in front, and the canvas bar when it has more than one.
 struct CanvasWindow: View {
     let browser: Browser
-    let canvasID: String
+    let windowID: String
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        let store = browser.store(for: canvasID)
-        ContentView(store: store)
-            .frame(minWidth: 720, minHeight: 480)
-            .navigationTitle(store.canvasName)
-            .onAppear {
-                let openWindow = openWindow
-                browser.openWindowAction = { openWindow(id: "canvas", value: $0) }
-                browser.openPasswordsAction = { openWindow(id: "passwords") }
-                browser.windowAppeared(canvasID)
+        let window = browser.window(for: windowID)
+        let store = browser.store(for: window.selectedID)
+        ZStack(alignment: .top) {
+            // A new ContentView per canvas; the canvas's own view (and its pages) carries over.
+            ContentView(store: store)
+                .id(window.selectedID)
+            if browser.showsCanvasBar(window) {
+                CanvasBar(browser: browser, window: window, store: store)
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
+        }
+        .animation(.snappy(duration: 0.2), value: browser.showsCanvasBar(window))
+        .background(WindowAccessor { browser.attach($0, to: windowID) })
+        .frame(minWidth: 720, minHeight: 480)
+        .navigationTitle(store.displayName)
+        .onAppear {
+            let openWindow = openWindow
+            browser.openWindowAction = { openWindow(id: "canvas", value: $0) }
+            browser.openPasswordsAction = { openWindow(id: "passwords") }
+            browser.windowAppeared(windowID)
+        }
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    var browser: Browser?
+    var browser: Browser? {
+        didSet { Self.launchingBrowser = nil }
+    }
+    /// The app's browser before its first window hands it over, for links opened at launch.
+    nonisolated(unsafe) static var launchingBrowser: Browser?
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
@@ -67,18 +89,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Canvases are the tabs here (see `CanvasBar`), not the system's window tabs.
         NSWindow.allowsAutomaticWindowTabbing = false
+        // ⌘1 … ⌘9 show a canvas, as they show a tab in Safari; they're not menu items.
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated { self?.browser?.handleCanvasNumberKey(event) == true } ? nil : event
+        }
     }
 
     /// Links opened with this app (e.g. when set as default browser) open as tabs in the front window.
     func application(_ application: NSApplication, open urls: [URL]) {
         MainActor.assumeIsolated {
-            guard let browser else { return }
-            if let store = browser.activeStore {
-                for url in urls { store.addNode(url: url.absoluteString) }
-            } else {
-                for url in urls { browser.newWindow(url: url.absoluteString) }
-            }
+            (browser ?? Self.launchingBrowser)?.open(urls: urls.map(\.absoluteString))
         }
     }
 }
@@ -139,10 +161,17 @@ struct AppCommands: Commands {
 
             // File
             CommandGroup(replacing: .newItem) {
+                Button("New Canvas") { browser.newCanvas() }
+                    .keyboardShortcut(key("newCanvas"))
+                Button("New Private Canvas") { browser.newCanvas(isPrivate: true) }
+                    .keyboardShortcut(key("newPrivateCanvas"))
                 Button("New Window") { browser.newWindow() }
                     .keyboardShortcut(key("newWindow"))
                 Button("New Tab") { store?.newTab() }
                     .keyboardShortcut(key("newTab"))
+                    .disabled(noWindow)
+                Button("New Private Tab") { store?.newTab(isPrivate: true) }
+                    .keyboardShortcut(key("newPrivateTab"))
                     .disabled(noWindow)
                 Button("New Child Tab") { store?.newChildTab() }
                     .keyboardShortcut(key("newChildTab"))
@@ -154,6 +183,15 @@ struct AppCommands: Commands {
                 .keyboardShortcut(key("openLocation"))
                 .disabled(noWindow)
                 Divider()
+                Button("Close Canvas") {
+                    // The Passwords window in front closes instead.
+                    if let window = browser.activeWindow, window.window === NSApp.mainWindow || window.window == nil {
+                        browser.closeCanvas(window.selectedID)
+                    } else {
+                        NSApp.mainWindow?.performClose(nil)
+                    }
+                }
+                .keyboardShortcut(key("closeCanvas"))
                 Button("Close Window") { NSApp.mainWindow?.performClose(nil) }
                     .keyboardShortcut(key("closeWindow"))
                 Button(closeTabTitle) {
@@ -268,6 +306,8 @@ struct AppCommands: Commands {
             }
             .keyboardShortcut(key("toggleToolbar"))
             .disabled(noWindow || store?.config.appearance.showToolbar == false || store?.focusModeTabID != nil)
+            Toggle("Always Show Canvas Bar", isOn: Binding(get: { browser.alwaysShowCanvasBar }, set: { browser.setAlwaysShowCanvasBar($0) }))
+                .keyboardShortcut(key("toggleCanvasBar"))
             Divider()
         }
 
@@ -282,13 +322,13 @@ struct AppCommands: Commands {
             Button("Reopen Last Closed Tab") { store?.reopenClosedTab() }
                 .keyboardShortcut(key("reopenClosedTab"))
                 .disabled(store?.canReopenClosedTab != true)
-            Button("Reopen Last Closed Window") { browser.reopenLastClosedWindow() }
-                .keyboardShortcut(key("reopenClosedWindow"))
+            Button("Reopen Last Closed Canvas") { browser.reopenLastClosedCanvas() }
+                .keyboardShortcut(key("reopenClosedCanvas"))
                 .disabled(browser.library.recentlyClosed.isEmpty)
-            Menu("Recently Closed Windows") {
+            Menu("Recently Closed Canvases") {
                 let closed = browser.library.recentlyClosed
                 if closed.isEmpty {
-                    Text("No closed windows")
+                    Text("No closed canvases")
                 } else {
                     ForEach(closed.prefix(25)) { entry in
                         Button(entry.menuTitle) { browser.reopen(entry.id) }
@@ -317,6 +357,12 @@ struct AppCommands: Commands {
             Button("Go to Next Sibling") { store?.go(.nextSibling) }
                 .keyboardShortcut(key("goToNextSibling"))
                 .disabled(targetTab == nil)
+            Button("Go to Previous Tree") { store?.goToTree(offset: -1) }
+                .keyboardShortcut(key("goToPreviousTree"))
+                .disabled(store?.document.nodes.isEmpty ?? true)
+            Button("Go to Next Tree") { store?.goToTree(offset: 1) }
+                .keyboardShortcut(key("goToNextTree"))
+                .disabled(store?.document.nodes.isEmpty ?? true)
             Divider()
             Button("Zoom to Tab") { if let id = targetTab { store?.focusNode(id) } }
                 .keyboardShortcut(key("focusTab"))
@@ -379,8 +425,22 @@ struct AppCommands: Commands {
                 .keyboardShortcut(key("toggleSnapToGrid"))
         }
 
-        // Window, like Safari: switching tabs and moving them between windows.
+        // Window, like Safari: switching tabs and moving them between canvases. The system adds its
+        // own items for the canvas tabs (Show Next Canvas, Merge All Windows…).
         CommandGroup(after: .windowSize) {
+            Divider()
+            Button("Show Previous Canvas") { browser.selectCanvas(offset: -1) }
+                .keyboardShortcut(key("previousCanvas"))
+                .disabled(canvasCount < 2)
+            Button("Show Next Canvas") { browser.selectCanvas(offset: 1) }
+                .keyboardShortcut(key("nextCanvas"))
+                .disabled(canvasCount < 2)
+            Button("Move Canvas to New Window") { if let id = browser.activeCanvasID { browser.moveCanvasToNewWindow(id) } }
+                .keyboardShortcut(key("moveCanvasToNewWindow"))
+                .disabled(canvasCount < 2)
+            Button("Merge All Windows") { browser.mergeAllWindows() }
+                .keyboardShortcut(key("mergeAllWindows"))
+                .disabled(browser.windowOrder.count < 2)
             Divider()
             Button("Show Previous Tab") { store?.cycleTabs(forward: false) }
                 .keyboardShortcut(key("previousTab"))
@@ -388,9 +448,18 @@ struct AppCommands: Commands {
             Button("Show Next Tab") { store?.cycleTabs(forward: true) }
                 .keyboardShortcut(key("nextTab"))
                 .disabled(noWindow)
-            Button(moveToWindowTitle) { store?.moveToNewWindow() }
-                .keyboardShortcut(key("moveTabToNewWindow"))
+            Button(moveToCanvasTitle) { store?.moveTabs(to: .newCanvas) }
+                .keyboardShortcut(key("moveTabToNewCanvas"))
                 .disabled(targetTab == nil)
+            Menu(movingSeveral ? "Move Tabs to Canvas" : "Move Tab to Canvas") {
+                Button("New Private Canvas") { store?.moveTabs(to: .newPrivateCanvas) }
+                let others = browser.openCanvases.filter { $0.id != store?.canvasID }
+                if !others.isEmpty { Divider() }
+                ForEach(others, id: \.id) { canvas in
+                    Button(canvas.isPrivate ? "\(canvas.name) (Private)" : canvas.name) { store?.moveTabs(to: .canvas(canvas.id)) }
+                }
+            }
+            .disabled(targetTab == nil)
         }
     }
 
@@ -398,9 +467,12 @@ struct AppCommands: Commands {
         (store?.selectedNodeIDs.count ?? 0) > 1 ? "Close Tabs" : "Close Tab"
     }
 
-    private var moveToWindowTitle: String {
-        (store?.selectedNodeIDs.count ?? 0) > 1 ? "Move Tabs to New Window" : "Move Tab to New Window"
-    }
+    private var movingSeveral: Bool { (store?.selectedNodeIDs.count ?? 0) > 1 }
+
+    /// Canvases in the front window.
+    private var canvasCount: Int { browser.activeWindow?.canvasIDs.count ?? 0 }
+
+    private var moveToCanvasTitle: String { movingSeveral ? "Move Tabs to New Canvas" : "Move Tab to New Canvas" }
 
     private func changePageZoom(_ change: (CGFloat) -> CGFloat) {
         guard let store, let id = store.targetNodeID else { return }

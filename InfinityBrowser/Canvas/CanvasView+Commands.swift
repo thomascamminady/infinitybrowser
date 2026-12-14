@@ -328,10 +328,7 @@ extension CanvasView {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(node?.url ?? "", forType: .string)
         })
-        menu.addItem(ClosureMenuItem(tabs.count > 1 ? "Move Tabs to New Window" : "Move Tab to New Window",
-                                     symbol: "macwindow.badge.plus") { [weak self] in
-            self?.store.moveToNewWindow(tabs)
-        })
+        menu.addItem(moveToCanvasMenuItem(tabs))
         menu.addItem(.separator())
         menu.addItem(ClosureMenuItem("Close Tab", symbol: "xmark") { [weak self] in self?.store.closeNodes([id]) })
         if store.document.hasChildren(id) {
@@ -492,4 +489,28 @@ final class ClosureMenuItem: NSMenuItem {
     required init(coder: NSCoder) { fatalError() }
 
     @objc private func run() { handler() }
+}
+
+extension CanvasView {
+    /// Move to Canvas ▸ New Canvas, New Private Canvas, and every other open canvas.
+    func moveToCanvasMenuItem(_ tabs: [UUID]) -> NSMenuItem {
+        let item = NSMenuItem(title: tabs.count > 1 ? "Move Tabs to Canvas" : "Move to Canvas", action: nil, keyEquivalent: "")
+        item.image = NSImage(systemSymbolName: "rectangle.portrait.and.arrow.right", accessibilityDescription: nil)
+        let submenu = NSMenu()
+        submenu.addItem(ClosureMenuItem("New Canvas", symbol: "plus.rectangle.on.rectangle") { [weak self] in
+            self?.store.moveTabs(tabs, to: .newCanvas)
+        })
+        submenu.addItem(ClosureMenuItem("New Private Canvas", symbol: "eyeglasses") { [weak self] in
+            self?.store.moveTabs(tabs, to: .newPrivateCanvas)
+        })
+        let others = (store.browser?.openCanvases ?? []).filter { $0.id != store.canvasID }
+        if !others.isEmpty { submenu.addItem(.separator()) }
+        for canvas in others {
+            submenu.addItem(ClosureMenuItem(canvas.name, symbol: canvas.isPrivate ? "eyeglasses" : "rectangle.on.rectangle") { [weak self] in
+                self?.store.moveTabs(tabs, to: .canvas(canvas.id))
+            })
+        }
+        item.submenu = submenu
+        return item
+    }
 }

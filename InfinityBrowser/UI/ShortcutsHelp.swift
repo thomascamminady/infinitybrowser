@@ -17,8 +17,13 @@ struct ShortcutsHelp: View {
     private var sections: [(String, [(String, String)])] {
         [
             ("Tabs", [
-                ("New window (a new canvas)", menu("newWindow")),
-                ("New tab · child tab", "\(menu("newTab")) · \(menu("newChildTab"))"),
+                ("New canvas · private canvas", "\(menu("newCanvas")) · \(menu("newPrivateCanvas"))"),
+                ("Next · previous canvas", "\(menu("nextCanvas")) · \(menu("previousCanvas"))"),
+                ("Next · previous tree", "\(menu("goToNextTree")) · \(menu("goToPreviousTree"))"),
+                ("Canvas 1 … 8 · last canvas", "⌘1 … ⌘8 · ⌘9"),
+                ("Move tabs to another canvas", "drag onto its canvas tab"),
+                ("Rename a canvas", "double-click its canvas tab"),
+                ("New tab · child tab · private tab", "\(menu("newTab")) · \(menu("newChildTab")) · \(menu("newPrivateTab"))"),
                 ("Open link as child tab", "⌘-click"),
                 ("…the other way round", "⇧⌘-click"),
                 ("Connect / spawn", "drag the ⊕ beside a tab"),

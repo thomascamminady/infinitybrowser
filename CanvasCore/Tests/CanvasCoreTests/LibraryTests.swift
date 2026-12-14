@@ -89,4 +89,66 @@ import Testing
         doc.annotations = [Annotation(kind: .text, rect: frame, text: "note")]
         #expect(!doc.isBlank, "a drawing is worth keeping")
     }
+
+    @Test func windowsComeBackWithTheirCanvasesInOrder() throws {
+        var library = CanvasLibrary()
+        for id in ["main", "b", "c", "d"] { library.opened(id, now: t0) }
+        library.windows = [
+            .init(id: "w1", canvases: ["c", "main"], selected: "main"),
+            .init(id: "w2", canvases: ["b", "gone"], selected: "gone"),
+        ]
+        let launch = library.launchWindows
+        #expect(launch.map(\.id) == ["w1", "w2"])
+        #expect(launch.map(\.canvases) == [["c", "main", "d"], ["b"]], "an open canvas no window lists joins the first")
+        #expect(launch[0].selected == "main")
+        #expect(launch[1].selected == nil, "its canvas in front is gone")
+        #expect(library.openAtLaunch == ["c", "main", "d", "b"])
+
+        let decoded = try JSONDecoder.iso.decode(CanvasLibrary.self, from: library.encoded())
+        #expect(decoded == library)
+    }
+
+    @Test func aLibraryFromBeforeWindowsHadTabsOpensEverythingInOneWindow() throws {
+        let json = #"{ "canvases": [ { "id": "main", "name": "", "tabCount": 2, "isOpen": true, "lastUsed": "2026-01-01T00:00:00Z" },"#
+            + #" { "id": "b", "name": "B", "tabCount": 1, "isOpen": true, "lastUsed": "2026-01-01T00:00:00Z" } ] }"#
+        let library = try JSONDecoder.iso.decode(CanvasLibrary.self, from: Data(json.utf8))
+        #expect(library.windows.isEmpty)
+        #expect(library.launchWindows.map(\.canvases) == [["main", "b"]])
+        #expect(CanvasLibrary().launchWindows.map(\.canvases) == [["main"]])
+    }
+
+    @Test func treesAreListedInTheOrderTheyWereStarted() {
+        let frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let t = Date(timeIntervalSince1970: 1_000)
+        let late = BrowserNode(frame: frame, url: "https://late.example", createdAt: t + 20)
+        let early = BrowserNode(frame: frame, url: "https://early.example", createdAt: t)
+        let old = BrowserNode(frame: frame, url: "https://old.example")
+        let child = BrowserNode(parentID: early.id, frame: frame, url: "https://child.example", createdAt: t + 1)
+        let orphan = BrowserNode(parentID: UUID(), frame: frame, url: "https://orphan.example", createdAt: t + 10)
+        let doc = CanvasDocument(nodes: [old, late, child, early, orphan])
+        #expect(doc.rootsInOrder.map(\.url) == ["https://early.example", "https://orphan.example", "https://late.example", "https://old.example"],
+                "a tab whose parent is gone starts a tree; tabs without a time come last")
+    }
+
+    @Test func aCanvasCanBeNamed() throws {
+        let frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+        var doc = CanvasDocument()
+        doc.nodes = [BrowserNode(frame: frame, url: "https://a.example", title: "A Page")]
+        #expect(doc.name == "A Page")
+        doc.title = "Research"
+        #expect(doc.name == "Research")
+        doc.title = "   "
+        #expect(doc.name == "A Page", "a blank name doesn't count")
+        doc.title = "Research"
+        let decoded = try JSONDecoder().decode(CanvasDocument.self, from: JSONEncoder().encode(doc))
+        #expect(decoded.title == "Research")
+    }
+}
+
+private extension JSONDecoder {
+    static var iso: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
 }

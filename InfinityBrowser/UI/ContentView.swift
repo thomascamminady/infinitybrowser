@@ -19,6 +19,7 @@ struct ContentView: View {
                 // Focus mode: just the page, with a tab bar in the title bar.
                 VStack(spacing: 8) {
                     FocusBar(store: store)
+                        .padding(.top, store.canvasBarHeight)
                     if !store.notices.isEmpty {
                         NoticeStack(store: store)
                             .transition(.move(edge: .top).combined(with: .opacity))
@@ -68,15 +69,15 @@ struct ContentView: View {
 
     /// Below the toolbar on the canvas; below the tab's own toolbar in focus mode.
     private var findBarTop: CGFloat {
-        if isFocused { return store.focusBarHeight + store.config.tabs.headerHeight + 8 }
-        return appearance.showToolbar ? store.toolbarBottom + 12 : 14
+        if isFocused { return store.focusBarHeight + store.canvasBarHeight + store.config.tabs.headerHeight + 8 }
+        return appearance.showToolbar ? store.toolbarBottom + 12 : store.canvasBarHeight + 14
     }
 
     private var canvasChrome: some View {
             VStack(spacing: 8) {
                 if appearance.showToolbar {
                     ToolbarView(store: store)
-                        .padding(.top, 10)
+                        .padding(.top, 10 + store.canvasBarHeight)
                 }
                 if !store.notices.isEmpty {
                     NoticeStack(store: store)
@@ -117,6 +118,8 @@ struct ContentView: View {
                 }
                 .padding(14)
             }
+            // Without a toolbar, the canvas bar is the top edge.
+            .padding(.top, appearance.showToolbar ? 0 : store.canvasBarHeight)
             .animation(.snappy(duration: 0.2), value: showsStylePanel)
             .animation(.snappy(duration: 0.2), value: store.toolbarCollapsed)
             .animation(.snappy(duration: 0.25), value: store.notices)
@@ -127,11 +130,30 @@ struct ContentView: View {
 struct CanvasRepresentable: NSViewRepresentable {
     let store: CanvasStore
 
-    func makeNSView(context: Context) -> CanvasView {
-        CanvasView(store: store)
+    func makeNSView(context: Context) -> CanvasHost {
+        let canvas = store.keptCanvas ?? CanvasView(store: store)
+        store.keptCanvas = canvas
+        return CanvasHost(canvas: canvas)
     }
 
-    func updateNSView(_ nsView: CanvasView, context: Context) {}
+    func updateNSView(_ nsView: CanvasHost, context: Context) {}
+}
+
+/// Holds a canvas's view while the canvas is in front of its window. The view outlives it (see
+/// `CanvasStore.keptCanvas`), so switching canvases keeps their pages; a host made later, in this
+/// window or another, takes the view over.
+final class CanvasHost: NSView {
+    init(canvas: CanvasView) {
+        super.init(frame: .zero)
+        canvas.frame = bounds
+        canvas.autoresizingMask = [.width, .height]
+        addSubview(canvas)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
 }
 
 /// Banners for things the user should know about: a recovered canvas, config errors, failed saves.
