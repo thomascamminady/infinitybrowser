@@ -47,9 +47,9 @@ extension CanvasView {
         }
     }
 
-    /// Visible tabs, front-most first.
+    /// Visible tabs, front-most first. A tab still fading in doesn't count yet.
     var nodeViewsFrontToBack: [NodeView] {
-        nodeLayer.subviews.reversed().compactMap { $0 as? NodeView }.filter { !$0.isHidden }
+        nodeLayer.subviews.reversed().compactMap { $0 as? NodeView }.filter { !$0.isHidden && $0.alphaValue >= 0.05 }
     }
 
     /// The front-most tab whose on-screen frame contains `screenPoint`.
@@ -290,18 +290,31 @@ extension CanvasView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        finishInteraction(at: convert(event.locationInWindow, from: nil))
+    }
+
+    /// Ends a drag whose mouse-up never came (it went to another app, or the view changed under it):
+    /// as if the button were let go where it is now. Called when a new click starts, so a lost
+    /// mouse-up can never leave the canvas holding on to every click.
+    func endStaleInteraction() {
+        guard interaction.isActive else { return }
+        finishInteraction(at: nil)
+    }
+
+    /// The end of a drag: `screen` is where the button was let go (nil for a drag that was lost).
+    private func finishInteraction(at screen: CGPoint?) {
         let finished = interaction
         interaction = .idle
         defer {
             guides = []
             rubberBand = nil
+            attachPreview = nil
             overlay.needsDisplay = true
             window?.invalidateCursorRects(for: self)
         }
         switch finished {
         case let .moving(_, before, ids):
-            attachPreview = nil
-            if let target = canvasBarDropTarget(at: convert(event.locationInWindow, from: nil), moving: ids) {
+            if let screen, let target = canvasBarDropTarget(at: screen, moving: ids) {
                 dropOnCanvasBar(target, moving: ids, before: before)
             } else {
                 // Moved drawings now belong to the tab they were dropped on or beside.
@@ -309,7 +322,6 @@ extension CanvasView {
                 store.commit("Move", from: before)
             }
         case let .resizing(id, _, _, _, before):
-            attachPreview = nil
             if store.document != before { store.attachDrawings([id]) }
             store.commit("Resize", from: before)
         case .drawing:
@@ -320,7 +332,8 @@ extension CanvasView {
             if !ids.isEmpty { store.perform("Erase") { $0.annotations.removeAll { ids.contains($0.id) } } }
             setNeedsRedraw()
         case let .connecting(source, _, moved):
-            finishConnection(from: source, moved: moved, at: convert(event.locationInWindow, from: nil))
+            // A lost connection drag opens nothing.
+            if let screen { finishConnection(from: source, moved: moved, at: screen) }
         default:
             break
         }

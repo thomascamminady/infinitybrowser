@@ -32,6 +32,7 @@
 		979CEEBFA8B97D2A802155C8 /* CanvasStore+Tabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3ADF84B761C0FF1EA35AD67 /* CanvasStore+Tabs.swift */; };
 		9E6566133A6D35A33EDB0E7C /* CanvasStore+Attachments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85F5923A6BAA67951EA52138 /* CanvasStore+Attachments.swift */; };
 		9EE4D7B220071C5AEE9E2017 /* ShortcutsHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B16F095F20E1E1CF4A2E53B3 /* ShortcutsHelp.swift */; };
+		A28C35B0C053BEAF4FF20B93 /* MouseCaptureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48444E31575705DC32BC156D /* MouseCaptureTests.swift */; };
 		A38302DFA782A5DDC41AC6FA /* PasswordStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 912BE45809842947BB2C077B /* PasswordStore.swift */; };
 		A6B9BA03D124966C7A734EB7 /* CanvasView+Focus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EBF2806DBA5B87860934309 /* CanvasView+Focus.swift */; };
 		AC311B5E3AB4271B034783C2 /* CanvasStore+History.swift in Sources */ = {isa = PBXBuildFile; fileRef = 725D240407943DD940EC988B /* CanvasStore+History.swift */; };
@@ -81,6 +82,7 @@
 		3FB98EA0F27189D1EB8E6755 /* WebSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSupport.swift; sourceTree = "<group>"; };
 		40A90D70F105F27685F812D6 /* StylePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StylePanel.swift; sourceTree = "<group>"; };
 		46851A9DA8EDB4D71D1E0721 /* CanvasStore+Groups.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CanvasStore+Groups.swift"; sourceTree = "<group>"; };
+		48444E31575705DC32BC156D /* MouseCaptureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MouseCaptureTests.swift; sourceTree = "<group>"; };
 		492A662C150C78EB474F605F /* PasswordAutoFill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordAutoFill.swift; sourceTree = "<group>"; };
 		4A2B2A0200FD2029EF5467AE /* CanvasStore+Passwords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CanvasStore+Passwords.swift"; sourceTree = "<group>"; };
 		4CA0654C2360BEA274691A40 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -228,6 +230,7 @@
 		6611D5313850F1692E0E1509 /* InfinityBrowserTests */ = {
 			isa = PBXGroup;
 			children = (
+				48444E31575705DC32BC156D /* MouseCaptureTests.swift */,
 				1835540F076BB9863665959B /* PasswordTests.swift */,
 				6FB781EDDE1E1B30A2360650 /* StoreTests.swift */,
 			);
@@ -365,6 +368,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A28C35B0C053BEAF4FF20B93 /* MouseCaptureTests.swift in Sources */,
 				C686FA407389A1BA1EDC3D2D /* PasswordTests.swift in Sources */,
 				961FCCDE4482329E2284DB8D /* StoreTests.swift in Sources */,
 			);

@@ -103,11 +103,23 @@ extension CanvasView {
 
     override func keyUp(with event: NSEvent) {
         if event.keyCode == 49 {
-            isSpaceHeld = false
-            window?.invalidateCursorRects(for: self)
+            releaseSpace()
             return
         }
         super.keyUp(with: event)
+    }
+
+    /// Space no longer held: clicks reach pages and tabs again instead of panning. Also called when
+    /// the canvas loses the keyboard, the window or the app, since the key-up then goes elsewhere.
+    func releaseSpace() {
+        guard isSpaceHeld else { return }
+        isSpaceHeld = false
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func resignFirstResponder() -> Bool {
+        releaseSpace()
+        return super.resignFirstResponder()
     }
 
     // MARK: Standard edit actions (Edit menu → first responder)

@@ -141,6 +141,12 @@ final class NodeView: NSView {
         }
     }
 
+    /// A tab still fading in (growing out of its parent) lets clicks through to what is under it,
+    /// instead of an invisible page taking them.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        alphaValue < 0.05 ? nil : super.hitTest(point)
+    }
+
     func applyConfig(_ config: AppConfig) {
         layer?.cornerRadius = isFocusModeView ? 0 : config.tabs.cornerRadius
         webView.allowsBackForwardNavigationGestures = config.browser.allowsBackForwardSwipe

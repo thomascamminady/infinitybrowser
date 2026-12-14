@@ -344,8 +344,14 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
         canvas.beginNodeDrag(nodeView.nodeID, event: event)
     }
 
-    override func mouseDragged(with event: NSEvent) { if !isFocusMode { nodeView?.canvas?.mouseDragged(with: event) } }
-    override func mouseUp(with event: NSEvent) { if !isFocusMode { nodeView?.canvas?.mouseUp(with: event) } }
+    // A drag that began on the canvas gets its end there, even if focus mode came on meanwhile;
+    // otherwise the canvas would wait for it forever and keep every click.
+    override func mouseDragged(with event: NSEvent) {
+        if let canvas = nodeView?.canvas, !isFocusMode || canvas.interaction.isActive { canvas.mouseDragged(with: event) }
+    }
+    override func mouseUp(with event: NSEvent) {
+        if let canvas = nodeView?.canvas, !isFocusMode || canvas.interaction.isActive { canvas.mouseUp(with: event) }
+    }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let nodeView, let canvas = nodeView.canvas else { return nil }

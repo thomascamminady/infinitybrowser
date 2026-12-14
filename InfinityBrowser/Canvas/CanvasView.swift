@@ -57,6 +57,8 @@ final class CanvasView: NSView {
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
     private var displayLink: CADisplayLink?
+    /// When the pending check that ends overdue animations runs (see `completeExpiredAnimations`).
+    private var animationWatchdog: CFTimeInterval = 0
     private var cameraAnimation: (from: Camera, to: Camera, start: CFTimeInterval, duration: CFTimeInterval)?
     private var statsLink: CADisplayLink?
     private(set) var frameTimes = FrameTimer()
@@ -109,6 +111,10 @@ final class CanvasView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        // Nothing half-done comes along to (or stays behind from) another window.
+        endStaleInteraction()
+        releaseSpace()
+        completeExpiredAnimations()
         if let window {
             installEventMonitors()
             window.makeFirstResponder(self)
@@ -666,10 +672,58 @@ final class CanvasView: NSView {
     var isAnimating: Bool { cameraAnimation != nil || !visualAnimations.isEmpty || focusTransition != nil }
 
     func startDisplayLink() {
+        scheduleAnimationWatchdog()
         guard displayLink == nil else { return }
         let link = displayLink(target: self, selector: #selector(step(_:)))
         link.add(to: .main, forMode: .common)
         displayLink = link
+    }
+
+    /// Ends animations whose time is up. Display frames normally do this, but macOS stops sending
+    /// them while the window is hidden, covered, on another Space or behind another canvas, or
+    /// while the screen is asleep or locked. A half-finished animation must never stay put: a tab
+    /// growing out of its parent is invisible but sits on top of it, and the backdrop behind a tab
+    /// entering focus mode blocks clicks to everything else.
+    func completeExpiredAnimations(now: CFTimeInterval = CACurrentMediaTime()) {
+        var changed = false
+        if let animation = cameraAnimation, now - animation.start >= animation.duration {
+            cameraAnimation = nil
+            store.camera = animation.to
+            changed = true
+        }
+        for (id, animation) in visualAnimations where now - animation.start >= animation.duration {
+            visualAnimations[id] = nil
+            displayOverrides[id] = nil
+            nodeViews[id]?.alphaValue = 1
+            changed = true
+        }
+        if let transition = focusTransition, now - transition.start >= transition.duration {
+            finishFocusTransition()
+            changed = true
+        }
+        if changed {
+            layoutNodeViews()
+            setNeedsRedraw()
+        }
+        if isAnimating {
+            scheduleAnimationWatchdog()
+        } else {
+            displayLink?.invalidate()
+            displayLink = nil
+        }
+    }
+
+    /// Checks shortly after the last running animation should have ended, frames or not.
+    private func scheduleAnimationWatchdog() {
+        let ends = [cameraAnimation.map { $0.start + $0.duration }, focusTransition.map { $0.start + $0.duration }]
+            .compactMap(\.self) + visualAnimations.values.map { $0.start + $0.duration }
+        guard let last = ends.max() else { return }
+        let due = last + 0.2
+        guard due > animationWatchdog || animationWatchdog < CACurrentMediaTime() else { return }
+        animationWatchdog = due
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, due - CACurrentMediaTime())) { [weak self] in
+            self?.completeExpiredAnimations()
+        }
     }
 
     @objc private func step(_ link: CADisplayLink) {
@@ -745,14 +799,31 @@ final class CanvasView: NSView {
         }
         let clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
             guard let self else { return event }
-            MainActor.assumeIsolated { self.noteClick(event) }
+            MainActor.assumeIsolated {
+                // The button can't go down twice: a drag still under way lost its mouse-up. End it
+                // before this click is routed, or the canvas would take it (and every click after).
+                if event.type == .leftMouseDown, event.window === self.window { self.endStaleInteraction() }
+                self.noteClick(event)
+            }
             return event
         }
         monitors = [gestureMonitor, clickMonitor].compactMap { $0 }
         // Keep tab history fresh whenever the user switches away.
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.willResignActiveNotification, object: nil,
                                                                 queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.saveTabStates(for: nil) }
+            MainActor.assumeIsolated {
+                self?.saveTabStates(for: nil)
+                self?.releaseSpace()
+            }
+        })
+        // Space let go in another window or app never reaches this canvas.
+        observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil,
+                                                                queue: .main) { [weak self] note in
+            let resigned = (note.object as AnyObject?).map(ObjectIdentifier.init)
+            MainActor.assumeIsolated {
+                guard let self, let window = self.window, resigned == ObjectIdentifier(window) else { return }
+                self.releaseSpace()
+            }
         })
     }
 
