@@ -76,7 +76,8 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
   frames, and both come back as tabs and groups when re-imported.
 - **Arrange things.** Smart alignment guides while dragging (hold ⌥ to disable), snap-to-grid,
   align & distribute, and **Tidy Up**: an animated automatic layout (tree, mind map or radial,
-  in any direction). Optionally re-layout the tree every time a child opens.
+  in any direction), of everything or just the selected trees, which push other trees aside rather
+  than land on them. Optionally re-layout the tree every time a child opens.
 - **Find anything.** ⌘K searches titles, addresses, labels, group names and the text of every
   page (sleeping tabs included), shows where the words appear, and flies the camera there. A tab
   found by its text opens with find in page already on the words. ⌘F finds in the current page

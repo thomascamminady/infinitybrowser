@@ -9,7 +9,8 @@ import Foundation
 ///
 /// All modes are idempotent (laying out a laid-out forest changes nothing) because the order of
 /// children is read from their current positions and the layout preserves that order.
-/// Childless standalone tabs are arranged in a grid after the trees.
+/// Childless standalone tabs are arranged in a grid after the trees. Laying out only some trees
+/// moves the others aside where they would overlap.
 public struct TreeLayout: Sendable, Equatable {
     public var mode: LayoutMode
     public var direction: LayoutDirection
@@ -205,10 +206,62 @@ private struct Engine {
             }
         }
 
+        if rootIDs != nil { makeRoom(&result, laidOut: roots) }
+
         return result.filter { id, rect in
             guard let old = index.byID[id]?.frame else { return false }
             return abs(old.minX - rect.minX) > 0.5 || abs(old.minY - rect.minY) > 0.5
         }
+    }
+
+    // MARK: Other trees
+
+    /// Laying out some trees mustn't drop them onto the others. A tree the new layout would overlap
+    /// moves aside along the cross axis (the way siblings stack), away from the laid-out trees, and
+    /// pushes the next one if it has to. Trees that don't touch anything stay where they are.
+    func makeRoom(_ result: inout [UUID: CGRect], laidOut roots: [UUID]) {
+        let laidOut = Set(roots)
+        let others = index.rootIDs.filter { !laidOut.contains($0) }
+        guard !others.isEmpty else { return }
+        let visible = index.visibleIDs
+        func members(_ root: UUID) -> [UUID] { [root] + index.descendants(of: root) }
+        func bounds(_ root: UUID) -> CGRect? {
+            members(root).filter { visible.contains($0) }.compactMap { result[$0] ?? index.byID[$0]?.frame }.unionRect
+        }
+
+        let placed = roots.compactMap(bounds)
+        guard let all = placed.unionRect else { return }
+        let pivot = (axes.crossStart(all) + axes.crossEnd(all)) / 2
+        let gap = layout.treeGap
+        func collides(_ a: CGRect, _ b: CGRect) -> Bool {
+            axes.mainStart(a) < axes.mainEnd(b) + gap && axes.mainStart(b) < axes.mainEnd(a) + gap
+                && axes.crossStart(a) < axes.crossEnd(b) + gap && axes.crossStart(b) < axes.crossEnd(a) + gap
+        }
+
+        var trees = others.compactMap { root in bounds(root).map { (root: root, bounds: $0) } }
+        trees.sort { axes.crossStart($0.bounds) < axes.crossStart($1.bounds) }
+        let after = trees.filter { (axes.crossStart($0.bounds) + axes.crossEnd($0.bounds)) / 2 >= pivot }
+        let before = trees.filter { (axes.crossStart($0.bounds) + axes.crossEnd($0.bounds)) / 2 < pivot }.reversed()
+
+        var obstacles = placed
+        func push(_ tree: (root: UUID, bounds: CGRect), forward: Bool) {
+            var shift: CGFloat = 0
+            var moved = tree.bounds
+            // Each step clears one obstacle and only ever moves further out, so this ends.
+            while let hit = obstacles.first(where: { collides($0, moved) }) {
+                shift = forward ? axes.crossEnd(hit) + gap - axes.crossStart(tree.bounds)
+                    : axes.crossStart(hit) - gap - axes.crossEnd(tree.bounds)
+                moved = tree.bounds.translated(by: axes.offset(main: 0, cross: shift))
+            }
+            obstacles.append(moved)
+            guard shift != 0 else { return }
+            let delta = axes.offset(main: 0, cross: shift)
+            for id in members(tree.root) {
+                if let rect = result[id] ?? index.byID[id]?.frame { result[id] = rect.translated(by: delta) }
+            }
+        }
+        for tree in after { push(tree, forward: true) }
+        for tree in before { push(tree, forward: false) }
     }
 
     // MARK: Tree

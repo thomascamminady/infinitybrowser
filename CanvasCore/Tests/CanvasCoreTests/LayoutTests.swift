@@ -117,12 +117,52 @@ import Testing
         #expect(Fixtures.overlaps(in: result).isEmpty)
     }
 
-    @Test func layingOutOneTreeLeavesOthersAlone() {
-        let doc = Fixtures.randomForest(seed: 7, count: 20, trees: 3)
+    @Test(arguments: [7, 11, 23, 42] as [UInt64])
+    func layingOutOneTreeOnlyMovesOthersAsideWhole(seed: UInt64) {
+        let doc = Fixtures.randomForest(seed: seed, count: 24, trees: 3)
         let firstRoot = doc.index.rootIDs[0]
-        let changed = TreeLayout().layout(doc, roots: [firstRoot])
         let tree = Set([firstRoot] + doc.descendants(of: firstRoot))
-        #expect(Set(changed.keys).isSubset(of: tree))
+        let changed = TreeLayout().layout(doc, roots: [firstRoot])
+        let result = Fixtures.applying(changed, to: doc)
+        // Nothing lands on the tree that was laid out.
+        for (a, b) in Fixtures.overlaps(in: result) { #expect(tree.contains(a) == tree.contains(b)) }
+        // Another tree either stays or moves as one piece, straight along the cross axis.
+        for root in doc.index.rootIDs where root != firstRoot {
+            let members = [root] + doc.descendants(of: root)
+            let deltas = Set(members.map { id in
+                let old = doc.node(id)!.frame.origin, new = result.node(id)!.frame.origin
+                return CGPoint(x: (new.x - old.x).rounded(), y: (new.y - old.y).rounded())
+            })
+            #expect(deltas.count == 1)
+            #expect(deltas.first?.x == 0, "default layout grows right, so trees move up or down")
+        }
+    }
+
+    /// The bug: two trees one above the other; tidying the lower one spread its children up over
+    /// the first. Now the first moves up out of the way, and a far-away tree stays where it is.
+    @Test func tidyingOneTreePushesTheTreeAboveOutOfTheWay() {
+        let size = CGSize(width: 1000, height: 700)
+        func tab(_ x: CGFloat, _ y: CGFloat, parent: UUID? = nil) -> BrowserNode {
+            BrowserNode(parentID: parent, frame: CGRect(origin: CGPoint(x: x, y: y), size: size))
+        }
+        let top = tab(0, 0)
+        let topKids = [tab(1300, 0, parent: top.id), tab(1300, 900, parent: top.id)]
+        let lower = tab(0, 900)
+        // Five children in a column that starts level with the lower root, before tidying.
+        let lowerKids = (0 ..< 5).map { tab(1300, 2000 + CGFloat($0) * 900, parent: lower.id) }
+        let far = tab(20000, 0)
+        let doc = CanvasDocument(nodes: [top] + topKids + [lower] + lowerKids + [far])
+
+        let layout = TreeLayout()
+        let result = Fixtures.applying(layout.layout(doc, roots: [lower.id]), to: doc)
+        #expect(Fixtures.overlaps(in: result).isEmpty)
+        let lowerTree = ([lower] + lowerKids).map { result.node($0.id)!.frame }.unionRect!
+        let topTree = ([top] + topKids).map { result.node($0.id)!.frame }.unionRect!
+        #expect(topTree.maxY + layout.treeGap <= lowerTree.minY + 0.5)
+        #expect(result.node(lower.id)!.frame == lower.frame.offsetBy(dx: 0, dy: result.node(lower.id)!.frame.minY - lower.frame.minY))
+        #expect(result.node(far.id)!.frame == far.frame, "trees out of the way stay put")
+        // Laying it out again changes nothing.
+        #expect(layout.layout(result, roots: [lower.id]).isEmpty)
     }
 
     @Test func emptyDocumentHasNoLayout() {
