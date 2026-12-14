@@ -105,81 +105,84 @@ struct AppCommands: Commands {
     private var webView: WKWebView? { store?.webView(for: targetTab) }
 
     var body: some Commands {
-        CommandGroup(replacing: .appInfo) {
-            Button("About Infinity Browser") {
-                NSApp.orderFrontStandardAboutPanel(options: [
-                    .credits: NSAttributedString(
-                        string: "A browser where tabs are nodes in a tree on an infinite canvas.\nInspired by Canvas browser — canvasbrowser.io",
-                        attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
-                    ),
-                ])
-            }
-        }
-
-        CommandGroup(replacing: .appSettings) {
-            Button("Settings…") { settings.openInEditor() }
-                .keyboardShortcut(key("openSettings"))
-            Button("Reload Settings") { settings.reload(force: true) }
-                .keyboardShortcut(key("reloadSettings"))
-            Button("Show Settings File in Finder") { settings.revealInFinder() }
-            Button("Reset Settings to Defaults…") { confirmReset() }
-        }
-
-        // File
-        CommandGroup(replacing: .newItem) {
-            Button("New Window") { browser.newWindow() }
-                .keyboardShortcut(key("newWindow"))
-            Button("New Tab") { store?.newTab() }
-                .keyboardShortcut(key("newTab"))
-                .disabled(noWindow)
-            Button("New Child Tab") { store?.newChildTab() }
-                .keyboardShortcut(key("newChildTab"))
-                .disabled(noWindow)
-            Button("Open Location…") {
-                guard let store else { return }
-                if let id = store.targetNodeID { store.canvas?.focusAddressField(of: id) } else { store.newTab() }
-            }
-            .keyboardShortcut(key("openLocation"))
-            .disabled(noWindow)
-            Divider()
-            Button("Close Window") { NSApp.mainWindow?.performClose(nil) }
-                .keyboardShortcut(key("closeWindow"))
-            Button(closeTabTitle) {
-                guard let store else { return }
-                let ids = Set(store.selectedNodeIDs)
-                if !ids.isEmpty { store.closeNodes(ids) } else if let id = store.targetNodeID { store.closeNodes([id]) }
-            }
-            .keyboardShortcut(key("closeTab"))
-            .disabled(noWindow)
-            Divider()
-            Button("Import…") { store?.importDocument() }
-                .keyboardShortcut(key("importCanvas"))
-                .disabled(noWindow)
-            Button("Export Canvas…") { store?.exportDocument() }
-                .keyboardShortcut(key("exportCanvas"))
-                .disabled(noWindow)
-            Button("Export as Excalidraw…") { store?.exportExcalidraw() }
-                .keyboardShortcut(key("exportExcalidraw"))
-                .disabled(noWindow)
-            Menu("Restore from Backup") {
-                let backups = store?.backups ?? []
-                if backups.isEmpty {
-                    Text("No backups yet")
-                } else {
-                    ForEach(backups.prefix(30), id: \.url) { backup in
-                        Button(backup.date.formatted(date: .abbreviated, time: .shortened)) { store?.restoreBackup(backup) }
-                    }
+        // App and File menus. Grouped because a commands builder takes at most ten parts on older SDKs.
+        Group {
+            CommandGroup(replacing: .appInfo) {
+                Button("About Infinity Browser") {
+                    NSApp.orderFrontStandardAboutPanel(options: [
+                        .credits: NSAttributedString(
+                            string: "A browser where tabs are nodes in a tree on an infinite canvas.\nInspired by Canvas browser — canvasbrowser.io",
+                            attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
+                        ),
+                    ])
                 }
-                Divider()
-                Button("Show Backups in Finder") { if let store { NSWorkspace.shared.open(store.storage.backupDirectory) } }
             }
-            .disabled(noWindow)
-            Button("Show Canvas Data in Finder") { store?.revealDataFolder() }
-                .disabled(noWindow)
-        }
 
-        // SwiftUI's Close and Close All: Close Window and Close Tab above do their jobs.
-        CommandGroup(replacing: .saveItem) {}
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { settings.openInEditor() }
+                    .keyboardShortcut(key("openSettings"))
+                Button("Reload Settings") { settings.reload(force: true) }
+                    .keyboardShortcut(key("reloadSettings"))
+                Button("Show Settings File in Finder") { settings.revealInFinder() }
+                Button("Reset Settings to Defaults…") { confirmReset() }
+            }
+
+            // File
+            CommandGroup(replacing: .newItem) {
+                Button("New Window") { browser.newWindow() }
+                    .keyboardShortcut(key("newWindow"))
+                Button("New Tab") { store?.newTab() }
+                    .keyboardShortcut(key("newTab"))
+                    .disabled(noWindow)
+                Button("New Child Tab") { store?.newChildTab() }
+                    .keyboardShortcut(key("newChildTab"))
+                    .disabled(noWindow)
+                Button("Open Location…") {
+                    guard let store else { return }
+                    if let id = store.targetNodeID { store.canvas?.focusAddressField(of: id) } else { store.newTab() }
+                }
+                .keyboardShortcut(key("openLocation"))
+                .disabled(noWindow)
+                Divider()
+                Button("Close Window") { NSApp.mainWindow?.performClose(nil) }
+                    .keyboardShortcut(key("closeWindow"))
+                Button(closeTabTitle) {
+                    guard let store else { return }
+                    let ids = Set(store.selectedNodeIDs)
+                    if !ids.isEmpty { store.closeNodes(ids) } else if let id = store.targetNodeID { store.closeNodes([id]) }
+                }
+                .keyboardShortcut(key("closeTab"))
+                .disabled(noWindow)
+                Divider()
+                Button("Import…") { store?.importDocument() }
+                    .keyboardShortcut(key("importCanvas"))
+                    .disabled(noWindow)
+                Button("Export Canvas…") { store?.exportDocument() }
+                    .keyboardShortcut(key("exportCanvas"))
+                    .disabled(noWindow)
+                Button("Export as Excalidraw…") { store?.exportExcalidraw() }
+                    .keyboardShortcut(key("exportExcalidraw"))
+                    .disabled(noWindow)
+                Menu("Restore from Backup") {
+                    let backups = store?.backups ?? []
+                    if backups.isEmpty {
+                        Text("No backups yet")
+                    } else {
+                        ForEach(backups.prefix(30), id: \.url) { backup in
+                            Button(backup.date.formatted(date: .abbreviated, time: .shortened)) { store?.restoreBackup(backup) }
+                        }
+                    }
+                    Divider()
+                    Button("Show Backups in Finder") { if let store { NSWorkspace.shared.open(store.storage.backupDirectory) } }
+                }
+                .disabled(noWindow)
+                Button("Show Canvas Data in Finder") { store?.revealDataFolder() }
+                    .disabled(noWindow)
+            }
+
+            // SwiftUI's Close and Close All: Close Window and Close Tab above do their jobs.
+            CommandGroup(replacing: .saveItem) {}
+        }
 
         // Edit
         CommandGroup(replacing: .textEditing) {
