@@ -1,6 +1,7 @@
 import CanvasCore
 import Foundation
 import Testing
+import WebKit
 @testable import InfinityBrowser
 
 /// A store on a temporary folder with an empty canvas (no welcome tab).
@@ -690,5 +691,19 @@ func makeStore(config: String? = nil) -> CanvasStore {
         let store = browser.store(for: folders[0])
         #expect(store.document.nodes.map(\.url) == ["https://moved.example"])
         #expect(store.canvasName == "Moved")
+    }
+}
+
+@Suite struct LinkClickTests {
+    @Test func onlyCommandOrMiddleClicksInThePageOpenChildTabs() {
+        let link = WKNavigationType.linkActivated
+        #expect(NodeView.opensChildTab(type: link, flags: .command, buttons: 1, fromThisPage: true))
+        #expect(NodeView.opensChildTab(type: link, flags: [], buttons: 4, fromThisPage: true), "middle click")
+        #expect(!NodeView.opensChildTab(type: link, flags: [], buttons: 1, fromThisPage: true), "a plain click navigates")
+        #expect(!NodeView.opensChildTab(type: link, flags: [], buttons: 2, fromThisPage: true),
+                "a link chosen from the right-click menu carries the right button")
+        #expect(!NodeView.opensChildTab(type: link, flags: .command, buttons: 2, fromThisPage: false),
+                "a new tab loading its link must not open another one")
+        #expect(!NodeView.opensChildTab(type: .formSubmitted, flags: .command, buttons: 1, fromThisPage: true))
     }
 }

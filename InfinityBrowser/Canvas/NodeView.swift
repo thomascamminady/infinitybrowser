@@ -367,8 +367,10 @@ extension NodeView: WKNavigationDelegate {
         preferences.allowsContentJavaScript = config.browser.javaScriptEnabled
         if navigationAction.shouldPerformDownload { return (.download, preferences) }
         let flags = navigationAction.modifierFlags
-        let wantsNewTab = flags.contains(.command) || navigationAction.buttonNumber == 2
-        if navigationAction.navigationType == .linkActivated, wantsNewTab, let url = navigationAction.request.url {
+        let fromThisPage = (navigationAction.sourceFrame as WKFrameInfo?)?.webView === webView
+        if Self.opensChildTab(type: navigationAction.navigationType, flags: flags, buttons: navigationAction.buttonNumber,
+                              fromThisPage: fromThisPage),
+           let url = navigationAction.request.url {
             // Shift flips between opening in the background and going to the new tab.
             var focus = config.spawn.commandClick
             if flags.contains(.shift) { focus = focus == .background ? .reveal : .background }
@@ -376,6 +378,17 @@ extension NodeView: WKNavigationDelegate {
             return (.cancel, preferences)
         }
         return (.allow, preferences)
+    }
+
+    /// ⌘-click or middle-click on a link in this page opens it as a child tab.
+    ///
+    /// WebKit gives the buttons as bits: 1 left, 2 right, 4 middle. A link chosen from the
+    /// right-click menu arrives with the right button, and a tab WebKit opened for a link (target
+    /// "_blank", Open Link in New Tab) loads it with the click that made it, from the opener: those
+    /// stay where they are, or every such link would make a second tab.
+    nonisolated static func opensChildTab(type: WKNavigationType, flags: NSEvent.ModifierFlags, buttons: Int, fromThisPage: Bool) -> Bool {
+        guard type == .linkActivated, fromThisPage else { return false }
+        return flags.contains(.command) || buttons & 4 != 0
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
