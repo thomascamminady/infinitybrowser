@@ -707,3 +707,38 @@ func makeStore(config: String? = nil) -> CanvasStore {
         #expect(!NodeView.opensChildTab(type: .formSubmitted, flags: .command, buttons: 1, fromThisPage: true))
     }
 }
+
+@MainActor @Suite struct WindowTopTests {
+    @Test func theToolbarMinimizesAndComesBack() {
+        let store = makeStore()
+        #expect(!store.toolbarCollapsed)
+        #expect(store.toolbarBottom == 54)
+        store.setToolbarCollapsed(true)
+        #expect(store.toolbarCollapsed)
+        #expect(store.toolbarBottom == 42, "the small button is shorter")
+        store.setToolbarCollapsed(false)
+        #expect(store.toolbarBottom == 54)
+        #expect(makeStore().toolbarCollapsed == false, "tests don't remember the choice")
+    }
+
+    @Test func withoutAToolbarTheStripIsTheTitleBar() {
+        let store = makeStore(config: #"{ "appearance": { "showToolbar": false } }"#)
+        #expect(store.toolbarBottom == 0)
+        #expect(TitleBarDoubleClick.stripContains(CGPoint(x: 400, y: 20), titleBarHeight: 28, toolbarBottom: store.toolbarBottom))
+        #expect(!TitleBarDoubleClick.stripContains(CGPoint(x: 400, y: 40), titleBarHeight: 28, toolbarBottom: store.toolbarBottom))
+    }
+
+    @Test func theStripReachesTheBottomOfTheToolbar() {
+        #expect(TitleBarDoubleClick.stripContains(CGPoint(x: 10, y: 50), titleBarHeight: 28, toolbarBottom: 54))
+        #expect(!TitleBarDoubleClick.stripContains(CGPoint(x: 10, y: 60), titleBarHeight: 28, toolbarBottom: 54))
+        #expect(!TitleBarDoubleClick.stripContains(CGPoint(x: 10, y: -1), titleBarHeight: 28, toolbarBottom: 54))
+    }
+
+    @Test func followsTheSystemTitleBarSetting() {
+        #expect(TitleBarDoubleClick(setting: "Fill") == .zoom)
+        #expect(TitleBarDoubleClick(setting: "Maximize") == .zoom)
+        #expect(TitleBarDoubleClick(setting: nil) == .zoom, "unset is the system default, Fill")
+        #expect(TitleBarDoubleClick(setting: "Minimize") == .minimize)
+        #expect(TitleBarDoubleClick(setting: "None") == .nothing)
+    }
+}

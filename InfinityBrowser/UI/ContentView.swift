@@ -69,7 +69,7 @@ struct ContentView: View {
     /// Below the toolbar on the canvas; below the tab's own toolbar in focus mode.
     private var findBarTop: CGFloat {
         if isFocused { return store.focusBarHeight + store.config.tabs.headerHeight + 8 }
-        return appearance.showToolbar ? 66 : 14
+        return appearance.showToolbar ? store.toolbarBottom + 12 : 14
     }
 
     private var canvasChrome: some View {
@@ -118,6 +118,7 @@ struct ContentView: View {
                 .padding(14)
             }
             .animation(.snappy(duration: 0.2), value: showsStylePanel)
+            .animation(.snappy(duration: 0.2), value: store.toolbarCollapsed)
             .animation(.snappy(duration: 0.25), value: store.notices)
             .animation(.snappy(duration: 0.25), value: store.passwordPrompt)
     }

@@ -48,6 +48,8 @@ final class CanvasStore {
     var snapToGrid = false
     /// Change it with `setMinimapShown`, which remembers the choice.
     var showMinimap = true
+    /// The toolbar shrunk to a small button. Change it with `setToolbarCollapsed`, which remembers it.
+    var toolbarCollapsed = false
     var showingHelp = false
     var showingSwitcher = false
     /// Keys typed into Find Tab before its field had focus.
@@ -215,17 +217,37 @@ final class CanvasStore {
         showGrid = config.grid.style != .none
         snapToGrid = config.snapping.snapToGrid
         showMinimap = config.minimap.visibility != .never && minimapChoice
+        toolbarCollapsed = remembered(Self.collapseToolbarKey) ?? false
     }
 
-    // MARK: Minimap
+    // MARK: Minimap and toolbar
 
     private static let minimapKey = "showMinimap"
+    private static let collapseToolbarKey = "collapseToolbar"
     private var remembersChoices: Bool { !environment.isTesting && environment.benchmark == nil }
 
+    /// A choice kept across launches; nil until you make it (and always in tests).
+    private func remembered(_ key: String) -> Bool? {
+        guard remembersChoices, UserDefaults.standard.object(forKey: key) != nil else { return nil }
+        return UserDefaults.standard.bool(forKey: key)
+    }
+
     /// Whether you last showed or hid the minimap (shown until you hide it).
-    private var minimapChoice: Bool {
-        guard remembersChoices, UserDefaults.standard.object(forKey: Self.minimapKey) != nil else { return true }
-        return UserDefaults.standard.bool(forKey: Self.minimapKey)
+    private var minimapChoice: Bool { remembered(Self.minimapKey) ?? true }
+
+    /// Where the floating toolbar ends, from the top of the window (0 without one).
+    /// The toolbar is 44 points tall, 32 minimized, 10 points below the top.
+    var toolbarBottom: CGFloat {
+        guard config.appearance.showToolbar else { return 0 }
+        return toolbarCollapsed ? 42 : 54
+    }
+
+    /// Minimizes the toolbar to a small button, or brings it back, in every window and at the next launch.
+    func setToolbarCollapsed(_ collapsed: Bool) {
+        toolbarCollapsed = collapsed
+        guard remembersChoices else { return }
+        UserDefaults.standard.set(collapsed, forKey: Self.collapseToolbarKey)
+        browser?.forEachStore { if $0.toolbarCollapsed != collapsed { $0.toolbarCollapsed = collapsed } }
     }
 
     /// Shows or hides the minimap in every window, and keeps it that way at the next launch.

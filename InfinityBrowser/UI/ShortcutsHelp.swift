@@ -46,6 +46,8 @@ struct ShortcutsHelp: View {
                 ("Snap to grid", menu("toggleSnapToGrid")),
                 ("Show grid", "\(canvas("toggleGrid")) · \(menu("toggleGrid"))"),
                 ("Show · hide the minimap", "\(canvas("toggleMinimap")) · \(menu("toggleMinimap"))"),
+                ("Minimize · expand the toolbar", menu("toggleToolbar")),
+                ("Zoom the window", "double-click the top strip"),
                 ("Settings file", menu("openSettings")),
             ]),
             ("Drawing", [

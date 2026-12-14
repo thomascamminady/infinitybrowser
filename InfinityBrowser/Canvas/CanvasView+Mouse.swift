@@ -154,6 +154,11 @@ extension CanvasView {
         if textEditor != nil { endTextEditing() }
         window?.makeFirstResponder(self)
 
+        if event.clickCount == 2, store.tool == .select || store.tool == .hand, isInTopStrip(screen), item(at: screen) == nil {
+            zoomWindowLikeTitleBar()
+            return
+        }
+
         if isSpaceHeld || store.tool == .hand {
             interaction = .panning(last: screen)
             NSCursor.closedHand.set()
@@ -190,9 +195,7 @@ extension CanvasView {
             return
         }
 
-        let tabHit = tabsAreObjects ? node(at: screen) : nil
-        let hitID = annotation(at: screen, layer: .front)?.id ?? groupTitle(at: screen) ?? nodeLabel(at: screen) ?? tabHit
-            ?? edge(at: screen) ?? annotation(at: screen, layer: .back)?.id
+        let hitID = item(at: screen)
 
         if event.clickCount == 2 {
             if let id = hitID, store.groupIndex.byID[id] != nil {
@@ -551,5 +554,58 @@ extension Interaction {
     var isActive: Bool {
         if case .idle = self { return false }
         return true
+    }
+}
+
+// MARK: - The top of the window
+
+/// What double-clicking a title bar does, as chosen in System Settings › Desktop & Dock.
+enum TitleBarDoubleClick: Equatable {
+    case zoom, minimize, nothing
+
+    /// `AppleActionOnDoubleClick`: "Fill" and "Maximize" (Zoom) both fill the screen here,
+    /// "Minimize" minimizes, "None" does nothing. Unset is the system default, Fill.
+    init(setting: String?) {
+        switch setting {
+        case "Minimize": self = .minimize
+        case "None": self = .nothing
+        default: self = .zoom
+        }
+    }
+
+    static var current: TitleBarDoubleClick {
+        TitleBarDoubleClick(setting: UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick"))
+    }
+
+    /// The strip that acts as a title bar: where one would be, down to the bottom of the toolbar.
+    static func stripContains(_ point: CGPoint, titleBarHeight: CGFloat, toolbarBottom: CGFloat) -> Bool {
+        point.y >= 0 && point.y <= max(titleBarHeight, toolbarBottom)
+    }
+}
+
+extension CanvasView {
+    /// The tab, drawing, label, group title or edge at a point, if any.
+    func item(at screen: CGPoint) -> UUID? {
+        let tabHit = tabsAreObjects ? node(at: screen) : nil
+        return annotation(at: screen, layer: .front)?.id ?? groupTitle(at: screen) ?? nodeLabel(at: screen) ?? tabHit
+            ?? edge(at: screen) ?? annotation(at: screen, layer: .back)?.id
+    }
+
+    /// The window has no visible title bar, so the empty canvas along the top stands in for it.
+    func isInTopStrip(_ screen: CGPoint) -> Bool {
+        guard let window, store.focusModeTabID == nil, !window.styleMask.contains(.fullScreen) else { return false }
+        if node(at: screen) != nil { return false }
+        return TitleBarDoubleClick.stripContains(screen, titleBarHeight: window.frame.height - window.contentLayoutRect.height,
+                                                 toolbarBottom: store.toolbarBottom)
+    }
+
+    /// Double-clicking the top of the window does what double-clicking a title bar does.
+    func zoomWindowLikeTitleBar() {
+        guard let window else { return }
+        switch TitleBarDoubleClick.current {
+        case .zoom: window.performZoom(nil)
+        case .minimize: window.performMiniaturize(nil)
+        case .nothing: break
+        }
     }
 }

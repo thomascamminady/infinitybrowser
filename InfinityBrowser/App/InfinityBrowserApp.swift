@@ -262,6 +262,12 @@ struct AppCommands: Commands {
             Toggle("Show Minimap", isOn: Binding(get: { store?.showMinimap ?? false }, set: { store?.setMinimapShown($0) }))
                 .keyboardShortcut(key("toggleMinimap"))
                 .disabled(noWindow)
+            Button(store?.toolbarCollapsed == true ? "Expand Toolbar" : "Minimize Toolbar") {
+                guard let store else { return }
+                store.setToolbarCollapsed(!store.toolbarCollapsed)
+            }
+            .keyboardShortcut(key("toggleToolbar"))
+            .disabled(noWindow || store?.config.appearance.showToolbar == false || store?.focusModeTabID != nil)
             Divider()
         }
 

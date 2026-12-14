@@ -284,7 +284,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
             "previousTab": "cmd+shift+[", "tidyUp": "cmd+opt+l", "bringToFront": "cmd+opt+]",
             "sendBehindTabs": "cmd+opt+[", "toggleSnapToGrid": "cmd+shift+'", "zoomIn": "cmd+=",
             "zoomOut": "cmd+-", "actualSize": "cmd+0", "zoomToFit": "cmd+shift+1",
-            "zoomToSelection": "cmd+shift+2", "toggleGrid": "cmd+'", "toggleMinimap": "cmd+shift+m",
+            "zoomToSelection": "cmd+shift+2", "toggleGrid": "cmd+'", "toggleMinimap": "cmd+shift+m", "toggleToolbar": "cmd+ctrl+t",
             "pageZoomIn": "cmd+opt+=", "pageZoomOut": "cmd+opt+-", "pageZoomReset": "cmd+opt+0",
             "openSettings": "cmd+,", "reloadSettings": "cmd+shift+,",
             "group": "cmd+g", "ungroup": "cmd+shift+g", "labelTab": "cmd+opt+n",

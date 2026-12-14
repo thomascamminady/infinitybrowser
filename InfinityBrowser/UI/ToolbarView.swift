@@ -8,6 +8,30 @@ struct ToolbarView: View {
     private func menu(_ name: String) -> String { store.keyBindings.menu[name].map { " (\($0))" } ?? "" }
 
     var body: some View {
+        if store.toolbarCollapsed {
+            // Minimized: just the current tool, and a way back.
+            Button { store.setToolbarCollapsed(false) } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: store.tool.symbol)
+                        .font(.system(size: 12, weight: .medium))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(height: 20)
+                .padding(.horizontal, 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Show Toolbar\(menu("toggleToolbar"))")
+            .accessibilityLabel("Show Toolbar")
+            .floatingPanel()
+        } else {
+            tools
+        }
+    }
+
+    private var tools: some View {
         HStack(spacing: 2) {
             ToolbarButton(symbol: "plus", help: "New Tab\(menu("newTab"))") { store.newTab() }
             ToolbarButton(symbol: "magnifyingglass", help: "Search Tabs\(menu("findTab"))") { store.showingSwitcher.toggle() }
@@ -36,6 +60,9 @@ struct ToolbarView: View {
             ToolbarButton(symbol: "gearshape", help: "Settings File\(menu("openSettings"))") { store.settings.openInEditor() }
             ToolbarButton(symbol: "questionmark.circle", help: "Keyboard Shortcuts (?)", isActive: store.showingHelp) {
                 store.showingHelp.toggle()
+            }
+            ToolbarButton(symbol: "chevron.up", help: "Minimize Toolbar\(menu("toggleToolbar"))") {
+                store.setToolbarCollapsed(true)
             }
         }
         .floatingPanel()

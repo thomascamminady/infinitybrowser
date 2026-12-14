@@ -61,6 +61,10 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
   **Recently Closed Windows** (an empty one is just deleted), and windows that were open when you
   quit come back at launch. History and settings are shared by every window. The menus are named
   and arranged as in Safari.
+- **Out of the way.** The chevron at the end of the toolbar (or View ▸ **Minimize Toolbar**, ⌃⌘T)
+  shrinks it to a small button showing the current tool; click it to bring the toolbar back. The
+  window has no title bar, so double-clicking the empty strip along the top does what double-clicking
+  a title bar does (fill the screen, or minimize, as set in System Settings ▸ Desktop & Dock).
 - **Infinite canvas.** Pan with two-finger scroll, space-drag or the hand tool; pinch or ⌘-scroll to
   zoom from 4% to 400%. Pages are live `WKWebView`s that keep their layout at every zoom level.
 - **Labels, colors and groups.** Give a tab a short label (⌥⌘N) and a color; a root tab's color
@@ -132,6 +136,7 @@ Press **?** in the app for the full cheat sheet. Every shortcut can be changed i
 | Zoom to tab | ⌘↩ | Tidy up | ⌥⌘L |
 | Address bar | ⌘L | Grid / snap | G · ⇧⌘' |
 | Search tabs (titles and page text) | ⌘K | Show · hide minimap | M · ⇧⌘M |
+| Zoom the window | double-click the top strip | Minimize · expand toolbar | ⌃⌘T |
 | Find in page · next · previous | ⌘F · ⌘G · ⇧⌘G | | |
 | Label tab | ⌥⌘N | Group / ungroup | ⌘G · ⇧⌘G (when not finding) |
 | Reopen closed tab | ⇧⌘T | Copy as Excalidraw | ⇧⌘C |
