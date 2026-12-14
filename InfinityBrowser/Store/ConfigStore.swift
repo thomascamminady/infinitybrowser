@@ -11,6 +11,9 @@ struct AppEnvironment {
     var benchmark: BenchmarkRequest?
     /// The canvas a window shows. Settings and history are shared; each canvas has its own files.
     var canvasID = CanvasLibrary.mainID
+    /// Tests, benchmarks and runs on a scratch folder (`INFINITYBROWSER_DATA_DIR`) keep the
+    /// password key next to their data instead of in your keychain.
+    var keepsPasswordKeyInDataFolder = false
 
     var canvasDirectory: URL { CanvasLibrary.directory(for: canvasID, in: dataDirectory) }
 
@@ -51,13 +54,15 @@ struct AppEnvironment {
                 try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
                 try? text.write(to: configURL, atomically: true, encoding: .utf8)
             }
-            return AppEnvironment(dataDirectory: scratch, configURL: configURL, isTesting: isTesting, benchmark: benchmark)
+            return AppEnvironment(dataDirectory: scratch, configURL: configURL, isTesting: isTesting, benchmark: benchmark,
+                                  keepsPasswordKeyInDataFolder: true)
         }
         let data = environment["INFINITYBROWSER_DATA_DIR"].map { URL(fileURLWithPath: $0) }
             ?? URL.applicationSupportDirectory.appending(path: "InfinityBrowser", directoryHint: .isDirectory)
         let config = environment["INFINITYBROWSER_CONFIG"].map { URL(fileURLWithPath: $0) }
             ?? realHomeDirectory.appending(path: ".config/infinitybrowser/config.json")
-        return AppEnvironment(dataDirectory: data, configURL: config)
+        return AppEnvironment(dataDirectory: data, configURL: config,
+                              keepsPasswordKeyInDataFolder: environment["INFINITYBROWSER_DATA_DIR"] != nil)
     }()
 
     /// A fresh temporary environment, optionally with a config file already in place.
@@ -67,7 +72,7 @@ struct AppEnvironment {
         try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         let configURL = scratch.appending(path: "config.json")
         if let text { try? text.write(to: configURL, atomically: true, encoding: .utf8) }
-        return AppEnvironment(dataDirectory: scratch, configURL: configURL, isTesting: true)
+        return AppEnvironment(dataDirectory: scratch, configURL: configURL, isTesting: true, keepsPasswordKeyInDataFolder: true)
     }
 
     /// The user's real home folder (inside the sandbox, `homeDirectoryForCurrentUser` is the container).

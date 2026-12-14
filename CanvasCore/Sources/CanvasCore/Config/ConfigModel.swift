@@ -17,6 +17,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var minimap = Minimap()
     public var drawing = Drawing()
     public var browser = Browser()
+    public var passwords = Passwords()
     public var keyboard = Keyboard()
     public var persistence = Persistence()
     public var performance = Performance()
@@ -243,6 +244,17 @@ public struct AppConfig: Codable, Equatable, Sendable {
         public var inlineCompletion = true
     }
 
+    public struct Passwords: Codable, Equatable, Sendable {
+        /// Offer to save passwords when you sign in, and fill them in when you click a sign-in field.
+        public var enabled = true
+        /// Ask for Touch ID or your Mac password before filling in or showing a password.
+        public var requireAuthentication = true
+        /// After you authenticate, fill in passwords without asking again for this long (0 = every time).
+        public var stayUnlockedSeconds: Double = 60
+        /// Offer a strong password on sign-up and change-password forms.
+        public var suggestStrongPasswords = true
+    }
+
     public struct Keyboard: Codable, Equatable, Sendable {
         /// Tool shortcuts (only while the canvas has focus). Separate several keys with spaces.
         public var tools: [String: String] = [
@@ -278,6 +290,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
             "group": "cmd+g", "ungroup": "cmd+shift+g", "labelTab": "cmd+opt+n",
             "copyAsExcalidraw": "cmd+shift+c", "exportExcalidraw": "", "toggleFocusMode": "cmd+shift+\\",
             "findInPage": "cmd+f", "findNext": "cmd+g", "findPrevious": "cmd+shift+g",
+            "autoFillPassword": "cmd+opt+a", "showPasswords": "cmd+opt+p",
         ]
     }
 

@@ -13,6 +13,7 @@ final class Browser {
     let environment: AppEnvironment
     let settings: ConfigStore
     let history: SharedHistory
+    let passwords: PasswordStore
     /// Which canvases exist and which had a window; the menus list its closed ones.
     private(set) var library: CanvasLibrary
     /// The canvas in the front window; menu commands act on it.
@@ -28,6 +29,8 @@ final class Browser {
     @ObservationIgnored private let writer = SaveQueue()
     /// Opens a window on a canvas (SwiftUI's `openWindow`, handed over by the first window).
     @ObservationIgnored var openWindowAction: ((String) -> Void)?
+    /// Opens the Passwords window.
+    @ObservationIgnored var openPasswordsAction: (() -> Void)?
 
     enum WindowStart {
         /// A new, empty window: one blank tab with the address field ready, like Safari.
@@ -41,6 +44,7 @@ final class Browser {
         let settings = ConfigStore(fileURL: environment.configURL)
         self.settings = settings
         history = SharedHistory(directory: environment.dataDirectory, settings: settings)
+        passwords = PasswordStore(environment: environment, settings: settings)
         let library = CanvasLibrary.load(from: environment.dataDirectory)
         self.library = library
         // Benchmarks and UI tests run on the main canvas only.
@@ -57,10 +61,16 @@ final class Browser {
 
     func forEachStore(_ body: (CanvasStore) -> Void) { stores.values.forEach(body) }
 
+    /// App menu ▸ Passwords….
+    func showPasswords() {
+        openPasswordsAction?()
+        NSApp.activate()
+    }
+
     /// The store for a window's canvas, loading it the first time.
     func store(for id: String) -> CanvasStore {
         if let store = stores[id] { return store }
-        let store = CanvasStore(environment: environment.forCanvas(id), settings: settings, history: history)
+        let store = CanvasStore(environment: environment.forCanvas(id), settings: settings, history: history, passwords: passwords)
         store.browser = self
         stores[id] = store
         return store

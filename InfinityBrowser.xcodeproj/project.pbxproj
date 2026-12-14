@@ -8,10 +8,12 @@
 
 /* Begin PBXBuildFile section */
 		055F07E0FA22F45C1AB1EBAE /* StylePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40A90D70F105F27685F812D6 /* StylePanel.swift */; };
+		0A901381A53703AD32A418F6 /* CanvasStore+Passwords.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2B2A0200FD2029EF5467AE /* CanvasStore+Passwords.swift */; };
 		1265B8BB5E4004F2EA29F9F6 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4CA0654C2360BEA274691A40 /* Assets.xcassets */; };
 		14DEB0BC591D8B128BDC3EC6 /* Browser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F230265098F7E7024BE75E1E /* Browser.swift */; };
 		28B44646BEF0981C8019E510 /* CanvasStore+Groups.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46851A9DA8EDB4D71D1E0721 /* CanvasStore+Groups.swift */; };
 		2B50613CE73FA4B34C88F724 /* CanvasCore in Frameworks */ = {isa = PBXBuildFile; productRef = 531ECA7FF4C67CA3FADE55FB /* CanvasCore */; };
+		2E8DBCCA7E254DD2ECB45C06 /* PasswordsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BE84BD6E3086119BE5F519C /* PasswordsView.swift */; };
 		465599110464667FA66C4619 /* KeyBindings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7101216C6825374D6935A86 /* KeyBindings.swift */; };
 		494C49037D62BDBCB97318C2 /* SharedHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = D74F0E5F0006907B6ADAE178 /* SharedHistory.swift */; };
 		4B7C166E3E258031F4ECF5C6 /* BenchmarkRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF8F31B80C8FC86AD4274126 /* BenchmarkRunner.swift */; };
@@ -28,14 +30,17 @@
 		961FCCDE4482329E2284DB8D /* StoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FB781EDDE1E1B30A2360650 /* StoreTests.swift */; };
 		979CEEBFA8B97D2A802155C8 /* CanvasStore+Tabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3ADF84B761C0FF1EA35AD67 /* CanvasStore+Tabs.swift */; };
 		9EE4D7B220071C5AEE9E2017 /* ShortcutsHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B16F095F20E1E1CF4A2E53B3 /* ShortcutsHelp.swift */; };
+		A38302DFA782A5DDC41AC6FA /* PasswordStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 912BE45809842947BB2C077B /* PasswordStore.swift */; };
 		A6B9BA03D124966C7A734EB7 /* CanvasView+Focus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EBF2806DBA5B87860934309 /* CanvasView+Focus.swift */; };
 		AC311B5E3AB4271B034783C2 /* CanvasStore+History.swift in Sources */ = {isa = PBXBuildFile; fileRef = 725D240407943DD940EC988B /* CanvasStore+History.swift */; };
 		ACEF7BDBE382982CDFDE840B /* CanvasStore+Arrange.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9A627AB7759BC46658AD3AF /* CanvasStore+Arrange.swift */; };
 		AE8EF71E9901DAAC839D523E /* ShadowSprite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B56D9AFA62EF5EE9BEB579F /* ShadowSprite.swift */; };
+		B1BD2A0B2E7590E1DFE99FD0 /* PasswordAutoFill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 492A662C150C78EB474F605F /* PasswordAutoFill.swift */; };
 		BD35B87E9A73DBBCC1D865EC /* AnnotationRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F7CAA962A4FC863B35A723C /* AnnotationRenderer.swift */; };
 		BD3FB5AB5385D5338B2CA347 /* NodeHeaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30779F0D7E88C371128C2DAD /* NodeHeaderView.swift */; };
 		BFBBD42D92C674C6208D6659 /* WebSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3FB98EA0F27189D1EB8E6755 /* WebSupport.swift */; };
 		C2A973A3557771C5189C1C9C /* CanvasView+Commands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BD3B8B706EFFFCD15D14666 /* CanvasView+Commands.swift */; };
+		C686FA407389A1BA1EDC3D2D /* PasswordTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1835540F076BB9863665959B /* PasswordTests.swift */; };
 		CAD5636E15E22D93C24E1285 /* ToolbarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6168839F49B856EBD8AD5AED /* ToolbarView.swift */; };
 		D26B0233FA1AAC86D9A8CF31 /* InlineTextEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1F4A23CDF76E345DDF77EA5 /* InlineTextEditor.swift */; };
 		D995F109EAABE682B9FF18D9 /* ConfigStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3268C37238C6A7CEBB64EE0C /* ConfigStore.swift */; };
@@ -64,6 +69,7 @@
 		1051AB6C0A55F7ADA9B02841 /* MinimapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MinimapView.swift; sourceTree = "<group>"; };
 		112DE150DA6DF8DECBB8BA08 /* Tool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tool.swift; sourceTree = "<group>"; };
 		12BD5008011D075A0AC5C77B /* CanvasView+Mouse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CanvasView+Mouse.swift"; sourceTree = "<group>"; };
+		1835540F076BB9863665959B /* PasswordTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordTests.swift; sourceTree = "<group>"; };
 		1D00A46A03A97B029C8366FE /* CanvasStore+Find.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CanvasStore+Find.swift"; sourceTree = "<group>"; };
 		289B07F1AF495EE38AC2CDC0 /* CanvasStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasStore.swift; sourceTree = "<group>"; };
 		2B56D9AFA62EF5EE9BEB579F /* ShadowSprite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShadowSprite.swift; sourceTree = "<group>"; };
@@ -73,14 +79,18 @@
 		3FB98EA0F27189D1EB8E6755 /* WebSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSupport.swift; sourceTree = "<group>"; };
 		40A90D70F105F27685F812D6 /* StylePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StylePanel.swift; sourceTree = "<group>"; };
 		46851A9DA8EDB4D71D1E0721 /* CanvasStore+Groups.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CanvasStore+Groups.swift"; sourceTree = "<group>"; };
+		492A662C150C78EB474F605F /* PasswordAutoFill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordAutoFill.swift; sourceTree = "<group>"; };
+		4A2B2A0200FD2029EF5467AE /* CanvasStore+Passwords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CanvasStore+Passwords.swift"; sourceTree = "<group>"; };
 		4CA0654C2360BEA274691A40 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		5DA1C80A59B19640378A5650 /* FindBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FindBar.swift; sourceTree = "<group>"; };
 		6168839F49B856EBD8AD5AED /* ToolbarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolbarView.swift; sourceTree = "<group>"; };
 		6FB781EDDE1E1B30A2360650 /* StoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreTests.swift; sourceTree = "<group>"; };
 		6FFB6825FF0E8D632F2FBDD9 /* InfinityBrowser.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = InfinityBrowser.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		725D240407943DD940EC988B /* CanvasStore+History.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CanvasStore+History.swift"; sourceTree = "<group>"; };
+		8BE84BD6E3086119BE5F519C /* PasswordsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordsView.swift; sourceTree = "<group>"; };
 		8D6BCDF97C0F5693F90CD28E /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		8EBF2806DBA5B87860934309 /* CanvasView+Focus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CanvasView+Focus.swift"; sourceTree = "<group>"; };
+		912BE45809842947BB2C077B /* PasswordStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordStore.swift; sourceTree = "<group>"; };
 		9BD3B8B706EFFFCD15D14666 /* CanvasView+Commands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CanvasView+Commands.swift"; sourceTree = "<group>"; };
 		9BD8DDF1258DE820E1F3F266 /* CanvasCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = CanvasCore; path = CanvasCore; sourceTree = SOURCE_ROOT; };
 		9F7CAA962A4FC863B35A723C /* AnnotationRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationRenderer.swift; sourceTree = "<group>"; };
@@ -136,6 +146,7 @@
 				30779F0D7E88C371128C2DAD /* NodeHeaderView.swift */,
 				BE7C02E53FB18419574DEF89 /* NodeView.swift */,
 				F6C37B7C211A4A1569D79703 /* OverlayView.swift */,
+				492A662C150C78EB474F605F /* PasswordAutoFill.swift */,
 				2B56D9AFA62EF5EE9BEB579F /* ShadowSprite.swift */,
 				3FB98EA0F27189D1EB8E6755 /* WebSupport.swift */,
 			);
@@ -159,6 +170,7 @@
 				5DA1C80A59B19640378A5650 /* FindBar.swift */,
 				E49F2C8F32864224949CEDFB /* FocusBar.swift */,
 				1051AB6C0A55F7ADA9B02841 /* MinimapView.swift */,
+				8BE84BD6E3086119BE5F519C /* PasswordsView.swift */,
 				B16F095F20E1E1CF4A2E53B3 /* ShortcutsHelp.swift */,
 				40A90D70F105F27685F812D6 /* StylePanel.swift */,
 				8D6BCDF97C0F5693F90CD28E /* Theme.swift */,
@@ -188,9 +200,11 @@
 				A02833D905F78387C4E7784C /* CanvasStore+Focus.swift */,
 				46851A9DA8EDB4D71D1E0721 /* CanvasStore+Groups.swift */,
 				725D240407943DD940EC988B /* CanvasStore+History.swift */,
+				4A2B2A0200FD2029EF5467AE /* CanvasStore+Passwords.swift */,
 				B3ADF84B761C0FF1EA35AD67 /* CanvasStore+Tabs.swift */,
 				3268C37238C6A7CEBB64EE0C /* ConfigStore.swift */,
 				C7101216C6825374D6935A86 /* KeyBindings.swift */,
+				912BE45809842947BB2C077B /* PasswordStore.swift */,
 				D74F0E5F0006907B6ADAE178 /* SharedHistory.swift */,
 				112DE150DA6DF8DECBB8BA08 /* Tool.swift */,
 			);
@@ -208,6 +222,7 @@
 		6611D5313850F1692E0E1509 /* InfinityBrowserTests */ = {
 			isa = PBXGroup;
 			children = (
+				1835540F076BB9863665959B /* PasswordTests.swift */,
 				6FB781EDDE1E1B30A2360650 /* StoreTests.swift */,
 			);
 			path = InfinityBrowserTests;
@@ -344,6 +359,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C686FA407389A1BA1EDC3D2D /* PasswordTests.swift in Sources */,
 				961FCCDE4482329E2284DB8D /* StoreTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -362,6 +378,7 @@
 				6AD8B48BB0862DA3193F778C /* CanvasStore+Focus.swift in Sources */,
 				28B44646BEF0981C8019E510 /* CanvasStore+Groups.swift in Sources */,
 				AC311B5E3AB4271B034783C2 /* CanvasStore+History.swift in Sources */,
+				0A901381A53703AD32A418F6 /* CanvasStore+Passwords.swift in Sources */,
 				979CEEBFA8B97D2A802155C8 /* CanvasStore+Tabs.swift in Sources */,
 				78C977643812021ABC6E7E05 /* CanvasStore.swift in Sources */,
 				C2A973A3557771C5189C1C9C /* CanvasView+Commands.swift in Sources */,
@@ -379,6 +396,9 @@
 				BD3FB5AB5385D5338B2CA347 /* NodeHeaderView.swift in Sources */,
 				56DA8A8471799407E3C62931 /* NodeView.swift in Sources */,
 				DB159EBDEB11C7B3C5F0400B /* OverlayView.swift in Sources */,
+				B1BD2A0B2E7590E1DFE99FD0 /* PasswordAutoFill.swift in Sources */,
+				A38302DFA782A5DDC41AC6FA /* PasswordStore.swift in Sources */,
+				2E8DBCCA7E254DD2ECB45C06 /* PasswordsView.swift in Sources */,
 				AE8EF71E9901DAAC839D523E /* ShadowSprite.swift in Sources */,
 				494C49037D62BDBCB97318C2 /* SharedHistory.swift in Sources */,
 				9EE4D7B220071C5AEE9E2017 /* ShortcutsHelp.swift in Sources */,

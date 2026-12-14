@@ -70,6 +70,8 @@ final class CanvasStore {
     @ObservationIgnored var pendingPeek: DispatchWorkItem?
     /// Banners shown at the top of the window (recovered canvas, config problems, save errors).
     var notices: [Notice] = []
+    /// "Save this password?" after you sign in on a page.
+    var passwordPrompt: PasswordPrompt?
     /// Selected drawings, kept separately so the chrome doesn't re-render on every tab move.
     private(set) var selectedAnnotationCount = 0
     /// Frame-time statistics shown by the performance HUD.
@@ -98,6 +100,8 @@ final class CanvasStore {
     @ObservationIgnored var pageTextDirty = false
     @ObservationIgnored var lastFindQuery = ""
     @ObservationIgnored let sharedHistory: SharedHistory
+    /// Saved passwords, shared by every window.
+    @ObservationIgnored let passwords: PasswordStore
     /// The app's windows; nil in tests that make a store on its own.
     @ObservationIgnored weak var browser: Browser?
     /// Open tabs and history prepared for the address field being edited.
@@ -118,11 +122,13 @@ final class CanvasStore {
     var gridSize: CGFloat { config.grid.size }
     var zoomRange: ClosedRange<CGFloat> { config.camera.minZoom ... max(config.camera.maxZoom, config.camera.minZoom) }
 
-    init(environment: AppEnvironment = .current, settings: ConfigStore? = nil, history: SharedHistory? = nil) {
+    init(environment: AppEnvironment = .current, settings: ConfigStore? = nil, history: SharedHistory? = nil,
+         passwords: PasswordStore? = nil) {
         self.environment = environment
         let settings = settings ?? ConfigStore(fileURL: environment.configURL)
         self.settings = settings
         sharedHistory = history ?? SharedHistory(directory: environment.dataDirectory, settings: settings)
+        self.passwords = passwords ?? PasswordStore(environment: environment, settings: settings)
         let config = settings.config
         let storage = DocumentStorage(directory: environment.canvasDirectory,
                                       backupInterval: config.persistence.backupInterval,

@@ -87,6 +87,15 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
   ("wik" → wikipedia.org, "en.wikipedia.org/wiki/L" → the page) and lists matching open tabs and
   history by address or title words. ↑↓ pick, Return opens, Escape drops the completion. An open
   tab offers **Switch to Tab**, which flies there and closes the blank tab you were typing in.
+- **Passwords.** Sign in and the browser offers to save the password; click a sign-in field later
+  and pick the login (Touch ID or your Mac password first). Sign-up and change-password forms get a
+  **strong password** that is saved when you send the form. App menu ▸ **Passwords…** (⌥⌘P) lists
+  them to search, edit, copy or delete, and imports the CSV that Apple Passwords, Safari, Chrome,
+  Firefox, 1Password, Bitwarden or LastPass export (and exports one for them). Passwords are
+  encrypted on this Mac with a key kept in your keychain, and only https pages get them. macOS has
+  no public way for other browsers to read Apple Passwords (Chrome and Edge use Apple's own
+  extension), and iCloud Keychain passkeys need an entitlement Apple grants to signed browsers, so
+  this is a store of its own; importing is the bridge.
 - **Nothing gets lost.** The canvas autosaves in the background with atomic writes, keeps rolling
   and daily backups (File ▸ Restore from Backup), recovers from a damaged file automatically, restores
   every tab's back/forward history and scroll position, and ⇧⌘T reopens closed tabs together with
@@ -101,7 +110,7 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
 - **Accessible.** VoiceOver labels for tools, tabs, groups and controls; announcements for focus
   mode; respects *Reduce Motion* and *Increase Contrast*; everything is reachable from the keyboard
   and the menu bar.
-- **Private by default.** No accounts, no telemetry. The canvas is a JSON file in the app's sandbox;
+- **Private by default.** No accounts, no telemetry, no sync: passwords and history never leave this Mac. The canvas is a JSON file in the app's sandbox;
   searches go to DuckDuckGo (configurable).
 
 It does **not** reimplement a browser engine. It is a thin, native AppKit/SwiftUI shell around
@@ -126,6 +135,7 @@ Press **?** in the app for the full cheat sheet. Every shortcut can be changed i
 | Label tab | ⌥⌘N | Group / ungroup | ⌘G · ⇧⌘G (when not finding) |
 | Reopen closed tab | ⇧⌘T | Copy as Excalidraw | ⇧⌘C |
 | Close window (kept in History) | ⇧⌘W | | |
+| AutoFill password · Passwords | ⌥⌘A · ⌥⌘P | | |
 
 | Drawing | | Editing | |
 |---|---|---|---|
@@ -164,6 +174,7 @@ setting and its default, documented inline. Delete anything you don't want to ch
 | Other windows' canvases | `Canvases/<id>/canvas.json` next to it, each with its own backups and tab history; `Canvases.json` lists them by name and which were open |
 | Backups, tab history | the `Backups` and `Sessions` folders next to it (File ▸ Show Canvas Data in Finder) |
 | Page text for search | `PageText.json` next to it; set `"browser": { "indexPageText": false }` to turn it off and delete it |
+| Saved passwords | `Passwords.vault` next to it, encrypted (AES-GCM). The key is the "Infinity Browser Passwords" item in your login keychain; builds that aren't signed get asked once after an update whether they may use it (choose Always Allow). Runs with `INFINITYBROWSER_DATA_DIR` keep the key in that folder instead |
 | Browsing history | `History.json` next to it, shared by every window (address, title, visit count, last visit; at most `historyLimit` pages). History ▸ **Clear History…** empties it and the page text; `"keepHistory": false` stops recording and deletes it |
 
 ## Building and testing
@@ -214,6 +225,7 @@ CanvasCore/              Swift package, no UI: pure, unit-tested logic
   Edges.swift, Spawn…    edge routing, where new tabs go, minimap projection
   Groups.swift           nested groups, bounds, pruning
   Excalidraw.swift       .excalidraw / clipboard import and export
+  Passwords.swift        saved logins, which hosts share them, CSV import/export, strong passwords, sealing
   Hibernation.swift      which tabs to unload
   Config/                the config model, loader (JSONC, deep merge), validation, template
   Persistence…           atomic saves, backups, recovery
@@ -223,8 +235,10 @@ InfinityBrowser/
   Store/                 Browser (windows, shared history) and one @Observable CanvasStore per window:
                          document, camera, selection, undo, focus mode, autosave
   Canvas/                AppKit: CanvasView (grid, edges, gestures, animation), NodeView (WKWebView tab),
-                         OverlayView (drawings, labels, selection), menus, drag & drop
-  UI/                    SwiftUI chrome: toolbar, focus bar, style panel, minimap, tab switcher, help
+                         OverlayView (drawings, labels, selection), menus, drag & drop,
+                         PasswordAutoFill (the sign-in script, in its own content world)
+  UI/                    SwiftUI chrome: toolbar, focus bar, style panel, minimap, tab switcher, help,
+                         Passwords window
 ```
 
 Each tab is an `NSView` whose **bounds** are the tab's size in canvas units and whose **frame** is

@@ -46,6 +46,8 @@ final class CanvasView: NSView {
     /// The configuration WebKit handed us for a popup, used for the next tab view created.
     private var pendingPopupConfiguration: WKWebViewConfiguration?
     private(set) var webConfiguration: WKWebViewConfiguration
+    /// Saves and fills in passwords on this window's pages.
+    let autofill = PasswordAutoFill()
 
     private var nextZIndex = 1
     private var monitors: [Any] = []
@@ -78,6 +80,8 @@ final class CanvasView: NSView {
         self.store = store
         webConfiguration = NodeView.makeConfiguration(store.config)
         super.init(frame: .zero)
+        autofill.canvas = self
+        installAutoFill()
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         addSubview(nodeLayer)
@@ -210,12 +214,18 @@ final class CanvasView: NSView {
         hibernationTimer = timer
     }
 
+    /// New tabs get the password script while `passwords.enabled`.
+    private func installAutoFill() {
+        if config.passwords.enabled { PasswordAutoFill.install(in: webConfiguration, handler: autofill) }
+    }
+
     /// Whether some tabs are drawn away from their document frames (spawn, tidy-up animations).
     var hasDisplayOverrides: Bool { !displayOverrides.isEmpty }
 
     /// Re-applies the config to every tab and redraws.
     func applyConfig() {
         webConfiguration = NodeView.makeConfiguration(config)
+        installAutoFill()
         for view in nodeViews.values { view.applyConfig(config) }
         DownloadManager.shared.revealWhenDone = config.browser.revealDownloads
         overlay.invalidateLabelCache()

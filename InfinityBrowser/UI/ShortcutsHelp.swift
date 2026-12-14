@@ -35,6 +35,7 @@ struct ShortcutsHelp: View {
                 ("Collapse children", menu("toggleChildren")),
                 ("Close tab · reopen last closed", "\(menu("closeTab")) · \(menu("reopenClosedTab"))"),
                 ("Close window (kept in History)", menu("closeWindow")),
+                ("AutoFill password · all passwords", "\(menu("autoFillPassword")) · \(menu("showPasswords"))"),
             ]),
             ("Canvas", [
                 ("Pan", "Scroll · Space-drag · \(tool(.hand))"),

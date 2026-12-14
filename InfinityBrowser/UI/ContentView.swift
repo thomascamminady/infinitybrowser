@@ -23,6 +23,11 @@ struct ContentView: View {
                         NoticeStack(store: store)
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
+                    if let prompt = store.passwordPrompt {
+                        PasswordSavePanel(store: store, prompt: prompt)
+                            .padding(.top, store.config.tabs.headerHeight)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                     Spacer()
                     if store.config.performance.showHUD {
                         HStack {
@@ -33,6 +38,7 @@ struct ContentView: View {
                     }
                 }
                 .animation(.snappy(duration: 0.25), value: store.notices)
+                .animation(.snappy(duration: 0.25), value: store.passwordPrompt)
                 .transition(.opacity)
             } else {
                 canvasChrome.transition(.opacity)
@@ -76,6 +82,10 @@ struct ContentView: View {
                     NoticeStack(store: store)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
+                if let prompt = store.passwordPrompt {
+                    PasswordSavePanel(store: store, prompt: prompt)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
 
                 HStack(alignment: .top) {
                     if showsStylePanel {
@@ -109,6 +119,7 @@ struct ContentView: View {
             }
             .animation(.snappy(duration: 0.2), value: showsStylePanel)
             .animation(.snappy(duration: 0.25), value: store.notices)
+            .animation(.snappy(duration: 0.25), value: store.passwordPrompt)
     }
 }
 

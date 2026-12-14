@@ -21,6 +21,13 @@ struct InfinityBrowserApp: App {
         .windowToolbarStyle(.unifiedCompact)
         .defaultSize(width: 1440, height: 900)
         .commands { AppCommands(browser: browser, settings: browser.settings) }
+
+        Window("Passwords", id: "passwords") {
+            PasswordsView(passwords: browser.passwords)
+        }
+        .defaultSize(width: 760, height: 480)
+        // It asks for Touch ID when it opens, so it shouldn't come back by itself at launch.
+        .restorationBehavior(.disabled)
     }
 }
 
@@ -38,6 +45,7 @@ struct CanvasWindow: View {
             .onAppear {
                 let openWindow = openWindow
                 browser.openWindowAction = { openWindow(id: "canvas", value: $0) }
+                browser.openPasswordsAction = { openWindow(id: "passwords") }
                 browser.windowAppeared(canvasID)
             }
     }
@@ -121,6 +129,8 @@ struct AppCommands: Commands {
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { settings.openInEditor() }
                     .keyboardShortcut(key("openSettings"))
+                Button("Passwords…") { browser.showPasswords() }
+                    .keyboardShortcut(key("showPasswords"))
                 Button("Reload Settings") { settings.reload(force: true) }
                     .keyboardShortcut(key("reloadSettings"))
                 Button("Show Settings File in Finder") { settings.revealInFinder() }
@@ -195,6 +205,9 @@ struct AppCommands: Commands {
                     .keyboardShortcut(key("findPrevious", finding: true))
             }
             .disabled(noWindow)
+            Button("AutoFill Password") { store?.autoFillPassword() }
+                .keyboardShortcut(key("autoFillPassword"))
+                .disabled(targetTab == nil)
         }
 
         CommandGroup(after: .pasteboard) {

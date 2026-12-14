@@ -26,6 +26,7 @@ public enum ConfigTemplate {
         "minimap": "Overview map",
         "drawing": "Defaults for drawings and notes",
         "browser": "Web browsing",
+        "passwords": "Saved passwords (encrypted on this Mac; the key is in your keychain)",
         "keyboard": "Keyboard shortcuts",
         "persistence": "Saving, backups and session restore",
         "performance": "Performance and motion",
@@ -169,6 +170,10 @@ public enum ConfigTemplate {
         "browser.historyLimit": "pages remembered (100–100000); the least visited are dropped first",
         "browser.addressSuggestions": "show open tabs and history under the address field while typing",
         "browser.inlineCompletion": "complete what you type to an address you've visited (\"wik\" → \"wikipedia.org\")",
+        "passwords.enabled": "offer to save passwords when you sign in, and fill them in when you click a sign-in field",
+        "passwords.requireAuthentication": "ask for Touch ID or your Mac password before filling in or showing a password",
+        "passwords.stayUnlockedSeconds": "after you authenticate, fill in without asking again for this many seconds (0 = every time, up to 3600)",
+        "passwords.suggestStrongPasswords": "offer a strong password on sign-up and change-password forms",
 
         "keyboard.tools": "only while the canvas has focus; several keys separated by spaces",
         "keyboard.canvas": "only while the canvas has focus. navigateLeft/Right/Up/Down walk the tree in that direction on screen: towards the parent, a child or a sibling, depending on layout.direction. toggleFocusMode fills the window with the selected tab",
