@@ -47,7 +47,7 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
   where you drop it, or drop it on another tab to connect the two. Your browsing becomes a visible tree.
   Edges leaving the same side of a tab fan out in order so they don't overlap or cross, follow the
   layout direction, and with `"style": "elbow"` share one trunk like an org chart.
-- **Focus mode.** Press **F**, double-click a tab's header, press **⇧⌘\\**, or keep pinching out on a tab that
+- **Focus mode.** Press **F**, double-click a tab, press **⇧⌘\\**, or keep pinching out on a tab that
   fills the window: the page fills the window at 100%, like a tab in Safari, with a slim bar in the
   title bar showing its parents and children. Nothing on the canvas gets in the way while you read.
   When a page opens a new tab, the canvas **peeks** in for a moment so you see the tree grow, then
@@ -130,7 +130,7 @@ Press **?** in the app for the full cheat sheet. Every shortcut can be changed i
 | New window (a new canvas) | ⌘N | Pan | scroll · space-drag · H |
 | New tab · child tab | ⌘T · ⌥⌘T | | |
 | Open link as child | ⌘-click (⇧⌘-click to jump) | Zoom | pinch · ⌘-scroll · ⌘= / ⌘− |
-| **Focus mode** | F · ⇧⌘\\ · double-click header · pinch | Fit all / selection | ⇧1 · ⇧2 |
+| **Focus mode** | F · ⇧⌘\\ · double-click a tab · pinch | Fit all / selection | ⇧1 · ⇧2 |
 | Go to parent · child | ⌥⌘↑ · ⌥⌘↓ | Walk the tree | ⌥ + arrows |
 | Go to previous · next sibling | ⌥⌘← · ⌥⌘→ | | |
 | Zoom to tab | ⌘↩ | Tidy up | ⌥⌘L |

@@ -24,7 +24,7 @@ struct ShortcutsHelp: View {
                 ("Connect / spawn", "drag the ⊕ beside a tab"),
                 ("Address bar", menu("openLocation")),
                 ("…pick a suggestion · drop the completion", "↑ ↓ Return · Escape"),
-                ("Focus mode (fill the window)", "\(canvas("toggleFocusMode")) · \(menu("toggleFocusMode")) · double-click header"),
+                ("Focus mode (fill the window)", "\(canvas("toggleFocusMode")) · \(menu("toggleFocusMode")) · double-click a tab"),
                 ("Zoom to tab", menu("focusTab")),
                 ("Go to parent · child", "\(menu("goToParent")) · \(menu("goToChild"))"),
                 ("Go to previous · next sibling", "\(menu("goToPreviousSibling")) · \(menu("goToNextSibling"))"),

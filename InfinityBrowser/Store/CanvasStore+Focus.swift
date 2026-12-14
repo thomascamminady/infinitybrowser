@@ -24,6 +24,19 @@ extension CanvasStore {
         scheduleSave()
     }
 
+    /// Double-clicking a tab, anywhere the canvas sees it (its header, its title, or the tab itself
+    /// while zoomed out), fills the window with it, like double-clicking a Mac window's title bar,
+    /// and does the reverse in focus mode. `focusMode.doubleClickHeader: false` zooms to it instead.
+    func doubleClickTab(_ id: UUID) {
+        if isInFocusMode {
+            exitFocusMode()
+        } else if config.focusMode.doubleClickHeader {
+            enterFocusMode(id)
+        } else {
+            focusNode(id)
+        }
+    }
+
     /// Back to the canvas, which shows the tab in its surroundings (or `camera`).
     func exitFocusMode(to camera: Camera? = nil, animated: Bool = true) {
         cancelPeek()

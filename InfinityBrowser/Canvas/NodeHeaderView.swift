@@ -309,11 +309,7 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
         let store = canvas.store
         if event.clickCount == 2 {
             // Like double-clicking a window's title bar: fill the window, or go back.
-            if store.config.focusMode.doubleClickHeader || isFocusMode {
-                if isFocusMode { store.exitFocusMode() } else { store.enterFocusMode(nodeView.nodeID) }
-            } else {
-                store.focusNode(nodeView.nodeID)
-            }
+            store.doubleClickTab(nodeView.nodeID)
             return
         }
         if isFocusMode {

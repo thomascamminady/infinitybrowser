@@ -334,6 +334,23 @@ func makeStore(config: String? = nil) -> CanvasStore {
         return (store, root, child)
     }
 
+    @Test func doubleClickingATabFillsTheWindowAndBack() {
+        let (store, root, child) = tree()
+        store.doubleClickTab(child)
+        #expect(store.focusModeTabID == child)
+        store.doubleClickTab(child)
+        #expect(store.focusModeTabID == nil)
+        #expect(store.selection == [child])
+        _ = root
+    }
+
+    @Test func doubleClickingCanJustZoomToTheTab() {
+        let (store, _, child) = tree(#", "doubleClickHeader": false"#)
+        store.doubleClickTab(child)
+        #expect(store.focusModeTabID == nil)
+        #expect(store.selection == [child])
+    }
+
     @Test func entersAndLeavesWithoutLosingTheCanvasView() {
         let (store, root, _) = tree()
         let camera = store.camera

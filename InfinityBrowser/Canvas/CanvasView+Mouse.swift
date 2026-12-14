@@ -203,7 +203,7 @@ extension CanvasView {
             } else if let id = hitID, let annotation = store.annotation(id), annotation.kind.isShape || annotation.kind == .text {
                 beginEditing(annotationID: id)
             } else if let id = hitID, store.node(id) != nil {
-                store.focusNode(id)
+                store.doubleClickTab(id)
             } else if hitID == nil {
                 beginTextAnnotation(at: world)
             }

@@ -127,7 +127,7 @@ public enum ConfigTemplate {
         "focusMode.backgroundTabs": #"tabs opened in the background (⌘-click): "stay" | "peek" | "follow" | "canvas""#,
         "focusMode.peekSeconds": "how long a peek shows the canvas",
         "focusMode.animationDuration": "seconds; 0 switches instantly",
-        "focusMode.doubleClickHeader": "double-clicking a tab's header toggles focus mode (false: zooms to the tab)",
+        "focusMode.doubleClickHeader": "double-clicking a tab (its header, its title, or the tab itself when zoomed out) fills the window with it (false: zooms to the tab)",
         "focusMode.pinch": "pinch in to leave focus mode; keep pinching out on a tab that fills the window to enter it",
         "focusMode.showTreeBar": "bar above the page with the tab's parents and children",
         "focusMode.restoreOnLaunch": "reopen in focus mode if the app was quit in it",
