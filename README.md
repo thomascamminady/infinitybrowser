@@ -97,6 +97,13 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
   text, with a hand-drawn look (adjustable *sloppiness*), hachure / cross-hatch / solid fills,
   stroke styles, hand-drawn / normal / code fonts, opacity and labels inside shapes, above or
   behind tabs.
+- **Drawings belong to their tab.** A note, circle or arrow drawn on or beside a tab moves with it:
+  when you drag the tab, Tidy Up, or a new tab pushes it aside. It goes along to another canvas,
+  hides while the tab is folded away, and closes with the tab (⇧⌘T brings both back). An arrow
+  from one tab to another stretches between them. While you drag or draw, a dashed outline shows
+  the tab it will belong to. Selecting a drawing outlines its tab. A drawing around several tabs
+  belongs to none: group the tabs to keep it with them. Right-click ▸ **Detach** keeps one in
+  place. Older canvases get their drawings attached the first time they open.
 - **Real Excalidraw interop.** Copy shapes in [excalidraw.com](https://excalidraw.com) and paste
   them onto the canvas, or **Copy as Excalidraw** (⇧⌘C) and paste into Excalidraw. Open and save
   `.excalidraw` files (or drop them onto the canvas): tabs become linked cards, groups become
@@ -254,6 +261,7 @@ CanvasCore/              Swift package, no UI: pure, unit-tested logic
   Tree.swift, Layout…    tree queries, collapse, tidy layouts (tree, mind map, radial)
   Edges.swift, Spawn…    edge routing, where new tabs go, minimap projection
   Groups.swift           nested groups, bounds, pruning
+  Attachments.swift      which tab a drawing belongs to, and how it follows the tab
   Excalidraw.swift       .excalidraw / clipboard import and export
   Passwords.swift        saved logins, which hosts share them, CSV import/export, strong passwords, sealing
   Hibernation.swift      which tabs to unload

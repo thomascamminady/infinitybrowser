@@ -117,9 +117,11 @@ extension CanvasView {
     @objc func duplicate(_ sender: Any?) { store.duplicateSelection() }
 
     @objc func copy(_ sender: Any?) {
+        // Copied tabs bring their own drawings.
+        let tabDrawings = store.drawingsBelonging(to: Set(store.selectedNodeIDs)).filter { !store.selection.contains($0.id) }
         let payload = ClipboardPayload(
             nodes: store.document.nodes.filter { store.selection.contains($0.id) },
-            annotations: store.selectedAnnotations
+            annotations: store.selectedAnnotations + tabDrawings
         )
         guard !payload.nodes.isEmpty || !payload.annotations.isEmpty,
               let data = try? JSONEncoder().encode(payload) else { return }
@@ -169,7 +171,9 @@ extension CanvasView {
         var idMap: [UUID: UUID] = [:]
         for node in payload.nodes { idMap[node.id] = UUID() }
         var newIDs: Set<UUID> = []
+        let pastedTabs = Set(idMap.values)
         store.perform("Paste") { doc in
+            var loose: Set<UUID> = []
             for node in payload.nodes {
                 var copy = node
                 copy.id = idMap[node.id]!
@@ -182,9 +186,15 @@ extension CanvasView {
                 var copy = annotation
                 copy.id = UUID()
                 copy.translate(by: offset)
+                // With the pasted copy of its tab, or else whichever tab it lands beside.
+                copy.tabID = copy.tabID.flatMap { idMap[$0] }
+                copy.endTabID = copy.endTabID.flatMap { idMap[$0] }
+                copy.keepAttachments(to: pastedTabs)
+                if copy.tabID == nil { loose.insert(copy.id) }
                 doc.annotations.append(copy)
                 newIDs.insert(copy.id)
             }
+            store.attachDrawings(loose, in: &doc)
         }
         store.selection = newIDs
     }
@@ -435,10 +445,33 @@ extension CanvasView {
         return menu
     }
 
+    /// Detach from “Tab” for drawings that belong to a tab; Attach to Nearby Tab for ones that were detached.
+    private func attachmentMenuItem() -> NSMenuItem? {
+        guard store.attachesDrawings else { return nil }
+        let drawings = store.selectedAnnotations
+        let tabs = Set(drawings.flatMap(\.tabIDs))
+        if !tabs.isEmpty {
+            let name = tabs.count == 1 ? tabs.first.flatMap { store.node($0)?.displayName } : nil
+            let title = name.map { "Detach from “\($0)”" } ?? "Detach from Tabs"
+            let item = ClosureMenuItem(title, symbol: "pin") { [weak self] in self?.store.setSelectedDrawingsStayOnCanvas(true) }
+            item.toolTip = "Keep it where it is when the tab moves or closes"
+            return item
+        }
+        guard drawings.contains(where: \.staysOnCanvas) else { return nil }
+        let nearby = store.tabsForDrawings(drawings.map { var d = $0; d.staysOnCanvas = false; return d })
+        let item = ClosureMenuItem("Attach to Nearby Tab", symbol: "link") { [weak self] in self?.store.setSelectedDrawingsStayOnCanvas(false) }
+        item.isAvailable = !nearby.isEmpty
+        return item
+    }
+
     private func annotationMenu() -> NSMenu {
         let menu = NSMenu()
         menu.addItem(ClosureMenuItem("Bring to Front", symbol: "square.3.layers.3d.top.filled") { [weak self] in self?.store.setLayer(.front) })
         menu.addItem(ClosureMenuItem("Send Behind Tabs", symbol: "square.3.layers.3d.bottom.filled") { [weak self] in self?.store.setLayer(.back) })
+        if let item = attachmentMenuItem() {
+            menu.addItem(.separator())
+            menu.addItem(item)
+        }
         menu.addItem(.separator())
         menu.addItem(groupingMenuItem())
         menu.addItem(.separator())
@@ -475,8 +508,10 @@ extension CanvasView {
 }
 
 /// An `NSMenuItem` that runs a closure.
-final class ClosureMenuItem: NSMenuItem {
+final class ClosureMenuItem: NSMenuItem, NSMenuItemValidation {
     private let handler: () -> Void
+    /// False shows the item greyed out (a menu otherwise enables every item with a target).
+    var isAvailable = true
 
     init(_ title: String, symbol: String? = nil, handler: @escaping () -> Void) {
         self.handler = handler
@@ -489,6 +524,8 @@ final class ClosureMenuItem: NSMenuItem {
     required init(coder: NSCoder) { fatalError() }
 
     @objc private func run() { handler() }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { isAvailable }
 }
 
 extension CanvasView {

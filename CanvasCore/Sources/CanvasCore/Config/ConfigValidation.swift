@@ -97,6 +97,7 @@ extension AppConfig {
         clampValue(&c.drawing.sloppiness, 0 ... 2, "drawing.sloppiness")
         clampValue(&c.drawing.fontSize, 6 ... 400, "drawing.fontSize")
         clampValue(&c.drawing.opacity, 0.05 ... 1, "drawing.opacity")
+        clampValue(&c.drawing.attachDistance, 0 ... 2000, "drawing.attachDistance")
         checkColor(c.drawing.strokeColor, "drawing.strokeColor", allow: ["ink"])
         checkColor(c.drawing.fillColor, "drawing.fillColor", allow: ["none"])
         checkThemed(c.drawing.ink, "drawing.ink")

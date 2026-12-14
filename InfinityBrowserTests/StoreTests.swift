@@ -15,6 +15,92 @@ func makeStore(config: String? = nil) -> CanvasStore {
 }
 
 @MainActor
+@Suite struct DrawingAttachmentTests {
+    private let frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+
+    @Test func aDrawingBesideATabMovesWithItWhenTidied() {
+        let store = makeStore()
+        let root = store.addNode(url: "https://root.example", frame: frame.offsetBy(dx: 3000, dy: 3000))
+        let child = store.addNode(url: "https://child.example", frame: frame.offsetBy(dx: -4000, dy: 0))
+        store.connect(child, to: root)
+        let note = Annotation(kind: .rectangle, rect: CGRect(x: -3150, y: 100, width: 100, height: 60))
+        store.addAnnotation(note)
+        #expect(store.annotation(note.id)?.tabID == child)
+        let loose = Annotation(kind: .ellipse, rect: CGRect(x: 10_000, y: 10_000, width: 50, height: 50))
+        store.addAnnotation(loose)
+        #expect(store.annotation(loose.id)?.tabID == nil)
+
+        let before = store.node(child)!.frame
+        store.tidyUp()
+        let after = store.node(child)!.frame
+        #expect(after != before)
+        let moved = store.annotation(note.id)!.rect
+        #expect(moved.minX - after.maxX == -3150 - before.maxX, "the same distance from the tab's right edge")
+        #expect(moved.minY - after.minY == 100 - before.minY)
+        #expect(store.annotation(loose.id)?.rect == loose.rect)
+    }
+
+    @Test func aDrawingHidesWhileItsTabIsFolded() {
+        let store = makeStore()
+        let root = store.addNode(url: "https://root.example", frame: frame)
+        let child = store.openChild(of: root, url: "https://child.example", focus: .background)!
+        let childFrame = store.node(child)!.frame
+        let note = Annotation(kind: .rectangle, rect: CGRect(x: childFrame.midX, y: childFrame.midY, width: 40, height: 40))
+        store.addAnnotation(note)
+        #expect(store.annotation(note.id)?.tabID == child)
+        #expect(store.isShown(store.annotation(note.id)!))
+        store.toggleCollapsed(root)
+        #expect(!store.isShown(store.annotation(note.id)!))
+        store.selectAll()
+        #expect(!store.selection.contains(note.id))
+    }
+
+    @Test func aDetachedDrawingStaysPut() {
+        let store = makeStore()
+        let tab = store.addNode(url: "https://tab.example", frame: frame)
+        let note = Annotation(kind: .rectangle, rect: CGRect(x: 100, y: 100, width: 40, height: 40))
+        store.addAnnotation(note)
+        store.selection = [note.id]
+        store.setSelectedDrawingsStayOnCanvas(true)
+        #expect(store.annotation(note.id)?.tabID == nil)
+        store.selection = [tab]
+        store.nudgeSelection(by: CGPoint(x: 100, y: 0))
+        #expect(store.annotation(note.id)?.rect == note.rect, "the tab moved without it")
+        store.selection = [note.id]
+        store.setSelectedDrawingsStayOnCanvas(false)
+        #expect(store.annotation(note.id)?.tabID == tab)
+    }
+
+    @Test func aDuplicatedTabBringsItsDrawings() {
+        let store = makeStore()
+        let tab = store.addNode(url: "https://tab.example", frame: frame)
+        let note = Annotation(kind: .rectangle, rect: CGRect(x: 850, y: 100, width: 40, height: 40))
+        store.addAnnotation(note)
+        store.selection = [tab]
+        store.duplicateSelection()
+        let copyTab = try? #require(store.selectedNodeIDs.first)
+        let copyNote = store.document.annotations.first { $0.id != note.id }
+        #expect(store.document.annotations.count == 2)
+        #expect(copyNote?.tabID == copyTab)
+        if let copyTab, let copyNote, let copyFrame = store.node(copyTab)?.frame {
+            #expect(copyNote.rect.minX - copyFrame.maxX == 50 && copyNote.rect.minY - copyFrame.minY == 100,
+                    "beside the copy as the note is beside the tab")
+        }
+    }
+
+    @Test func turningItOffLeavesDrawingsWhereTheyAre() {
+        let store = makeStore(config: #"{ "drawing": { "attachToTabs": false } }"#)
+        let tab = store.addNode(url: "https://tab.example", frame: frame)
+        let note = Annotation(kind: .rectangle, rect: CGRect(x: 100, y: 100, width: 40, height: 40))
+        store.addAnnotation(note)
+        #expect(store.annotation(note.id)?.tabID == nil)
+        store.selection = [tab]
+        store.nudgeSelection(by: CGPoint(x: 500, y: 0))
+        #expect(store.annotation(note.id)?.rect == note.rect)
+    }
+}
+
+@MainActor
 @Suite struct StoreTabTests {
     @Test func freshStoreShowsTheWelcomeCanvas() {
         let store = CanvasStore(environment: .testing())
@@ -1016,6 +1102,30 @@ func makeStore(config: String? = nil) -> CanvasStore {
         #expect(target.selection == [root, child])
         #expect(window.selectedID == "source", "sorting tabs into canvases doesn't switch away")
         #expect(window.receivedID == "target", "its tab lights up")
+    }
+
+    @Test func drawingsGoAlongWhenTheirTabMovesToAnotherCanvas() {
+        let browser = Browser(environment: .testing())
+        let window = browser.openWindow(with: ["source", "target"])
+        browser.windowAppeared(window.id)
+        let source = browser.store(for: "source")
+        let target = browser.store(for: "target")
+        _ = target.addNode(url: "https://there.example", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        let root = source.addNode(url: "https://root.example", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        let stays = source.addNode(url: "https://stays.example", frame: CGRect(x: 0, y: 2000, width: 800, height: 600))
+        let note = Annotation(kind: .text, rect: CGRect(x: 850, y: 100, width: 120, height: 40), text: "read later")
+        source.addAnnotation(note)
+        let link = Annotation(kind: .arrow, points: [CGPoint(x: 400, y: 590), CGPoint(x: 400, y: 2010)])
+        source.addAnnotation(link)
+        #expect(source.annotation(link.id)?.tabID == root && source.annotation(link.id)?.endTabID == stays)
+
+        source.moveTabs([root], to: .canvas("target"))
+        #expect(source.document.annotations.isEmpty)
+        let moved = target.node(root)!.frame
+        #expect(target.annotation(note.id)?.rect.minX == moved.maxX + 50, "still just to the right of its tab")
+        #expect(target.annotation(note.id)?.tabID == root)
+        #expect(target.annotation(link.id)?.tabID == root && target.annotation(link.id)?.endTabID == nil,
+                "the arrow comes with the tab that moved")
     }
 
     @Test func tabsMovedToANewPrivateCanvasBecomePrivate() {

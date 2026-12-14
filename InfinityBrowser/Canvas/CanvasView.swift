@@ -15,6 +15,8 @@ final class CanvasView: NSView {
     // Interaction state (see CanvasView+Mouse).
     var interaction: Interaction = .idle
     var draft: Annotation?
+    /// While a drawing is dragged or drawn: the tabs it would belong to if dropped now.
+    var attachPreview: Set<UUID>?
     var guides: [Guide] = []
     var rubberBand: CGRect?
     var erasing: Set<UUID> = []
@@ -265,6 +267,33 @@ final class CanvasView: NSView {
     /// The frame a tab is drawn at right now (its animated frame while it moves).
     func displayFrame(_ node: BrowserNode) -> CGRect { displayOverrides[node.id] ?? node.frame }
 
+    /// Draws a drawing in world space, carried along with its tab while the tab animates (the
+    /// document already has both at their final places).
+    func drawAnnotation(_ annotation: Annotation, in ctx: CGContext) {
+        let hideText = annotation.id == editingAnnotationID, faded = erasing.contains(annotation.id)
+        func movement(_ id: UUID?) -> (from: CGRect, to: CGRect)? {
+            guard let id, let node = store.node(id) else { return nil }
+            return (node.frame, displayOverrides[id] ?? node.frame)
+        }
+        guard let tab = annotation.tabID, hasDisplayOverrides,
+              annotation.tabIDs.contains(where: { displayOverrides[$0] != nil }) else {
+            return AnnotationRenderer.draw(annotation, in: ctx, hideText: hideText, faded: faded)
+        }
+        let start = movement(tab), end = movement(annotation.endTabID)
+        if annotation.endTabID == nil, let start {
+            // Shifted rather than rebuilt, so its cached hand-drawn path is reused every frame.
+            let offset = Annotation.followingOffset(annotation.bounds.center, from: start.from, to: start.to)
+            ctx.saveGState()
+            ctx.translateBy(x: offset.x, y: offset.y)
+            AnnotationRenderer.draw(annotation, in: ctx, hideText: hideText, faded: faded)
+            ctx.restoreGState()
+        } else if start != nil || end != nil {
+            AnnotationRenderer.draw(annotation.following(start: start, end: end), in: ctx, hideText: hideText, faded: faded)
+        } else {
+            AnnotationRenderer.draw(annotation, in: ctx, hideText: hideText, faded: faded)
+        }
+    }
+
     /// Below this zoom pages are shown as still images: cheap to draw and nothing to read anyway.
     var showsSnapshots: Bool {
         let threshold = config.tabs.snapshotBelowZoom
@@ -390,9 +419,8 @@ final class CanvasView: NSView {
         ctx.scaleBy(x: camera.zoom, y: camera.zoom)
         ctx.translateBy(x: -camera.origin.x, y: -camera.origin.y)
         let visibleWorld = camera.toWorld(dirtyRect).insetBy(dx: -50, dy: -50)
-        for annotation in store.document.annotations where annotation.layer == .back && annotation.bounds.insetBy(dx: -20, dy: -20).intersects(visibleWorld) {
-            AnnotationRenderer.draw(annotation, in: ctx, hideText: annotation.id == editingAnnotationID,
-                                    faded: erasing.contains(annotation.id))
+        for annotation in store.document.annotations where annotation.layer == .back && annotation.bounds.insetBy(dx: -20, dy: -20).intersects(visibleWorld) && store.isShown(annotation) {
+            drawAnnotation(annotation, in: ctx)
         }
         ctx.restoreGState()
 

@@ -159,6 +159,8 @@ public extension CanvasDocument {
                 nodes[i].parentID = survivingAncestor(parent)
             }
         }
+        // Drawings that belong to the tabs go with them.
+        annotations.removeAll { $0.tabIDs.contains(where: ids.contains) }
         pruneGroups()
     }
 

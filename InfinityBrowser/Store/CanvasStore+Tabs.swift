@@ -122,7 +122,15 @@ extension CanvasStore {
             if isPrivateCanvas { node.isPrivate = true }
             return node
         }
-        perform("Move Tabs Here") { doc in doc.nodes.append(contentsOf: nodes) }
+        let drawings = moved.annotations.map { drawing in
+            var drawing = drawing
+            drawing.translate(by: offset)
+            return drawing
+        }
+        perform("Move Tabs Here") { doc in
+            doc.nodes.append(contentsOf: nodes)
+            doc.annotations.append(contentsOf: drawings)
+        }
         for (id, data) in states { writeTabState(data, for: id, synchronously: true) }
         let ids = Set(nodes.map(\.id))
         if isInFocusMode { exitFocusMode(animated: false) }
@@ -151,7 +159,10 @@ extension CanvasStore {
         for i in nodes.indices {
             if let parent = nodes[i].parentID, !moving.contains(parent) { nodes[i].parentID = nil }
         }
-        var moved = CanvasDocument(nodes: nodes)
+        // Their drawings go along. An arrow to a tab that stays now belongs to the one that moves.
+        var drawings = document.drawings(on: moving)
+        for i in drawings.indices { drawings[i].keepAttachments(to: moving) }
+        var moved = CanvasDocument(nodes: nodes, annotations: drawings)
         moved.activeNodeID = activeNodeID.flatMap { moving.contains($0) ? $0 : nil } ?? active
         return moved
     }

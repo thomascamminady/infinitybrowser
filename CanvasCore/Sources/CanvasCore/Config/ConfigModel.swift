@@ -213,6 +213,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
         /// Drawings made while zoomed out are scaled so they look the same on screen.
         public var scaleWithZoom = true
         public var keepToolActive = false
+        /// A drawing on or beside a tab belongs to it: it moves, hides and closes with the tab.
+        public var attachToTabs = true
+        /// How near a tab (in canvas points) a drawing must be to belong to it.
+        public var attachDistance: CGFloat = CanvasDocument.attachDistance
         public var ink = ThemedColor(light: "#1E1E1E", dark: "#E1E1E6")
         public var strokePalette: [String] = ["ink", "#E03131", "#2F9E44", "#1971C2", "#F08C00", "#9C36B5"]
         public var fillPalette: [String] = ["none", "#FFC9C9", "#B2F2BB", "#A5D8FF", "#FFEC99", "#EEBEFA"]

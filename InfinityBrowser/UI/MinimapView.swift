@@ -250,7 +250,7 @@ final class MinimapNSView: NSView {
     private func drawDrawings(in ctx: CGContext, projection: MinimapProjection) {
         ctx.setLineWidth(1)
         ctx.setLineJoin(.round)
-        for annotation in store.document.annotations {
+        for annotation in store.document.annotations where store.isShown(annotation) {
             ctx.setStrokeColor(Theme.color(annotation.style.strokeColor).withAlphaComponent(0.45).cgColor)
             if annotation.kind.isLinear, annotation.points.count > 1 {
                 let step = max(1, annotation.points.count / 24)

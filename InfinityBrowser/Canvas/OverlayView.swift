@@ -135,15 +135,15 @@ final class OverlayView: NSView {
         ctx.scaleBy(x: camera.zoom, y: camera.zoom)
         ctx.translateBy(x: -camera.origin.x, y: -camera.origin.y)
         let visibleWorld = camera.toWorld(dirtyRect).insetBy(dx: -50, dy: -50)
-        for annotation in store.document.annotations where annotation.layer == .front && annotation.bounds.insetBy(dx: -20, dy: -20).intersects(visibleWorld) {
-            AnnotationRenderer.draw(annotation, in: ctx, hideText: annotation.id == canvas.editingAnnotationID,
-                                    faded: canvas.erasing.contains(annotation.id))
+        for annotation in store.document.annotations where annotation.layer == .front && annotation.bounds.insetBy(dx: -20, dy: -20).intersects(visibleWorld) && store.isShown(annotation) {
+            canvas.drawAnnotation(annotation, in: ctx)
         }
         if let draft = canvas.draft { AnnotationRenderer.draw(draft, in: ctx) }
         ctx.restoreGState()
 
         if canvas.config.tabs.showTitles { drawLabels(canvas: canvas, in: dirtyRect) }
         drawGroupTitles(ctx, canvas: canvas, in: dirtyRect)
+        drawAttachments(ctx, canvas: canvas)
         drawSelection(ctx, canvas: canvas)
         drawConnection(ctx, canvas: canvas)
 
@@ -321,6 +321,27 @@ final class OverlayView: NSView {
                 ctx.stroke(r)
             }
         }
+    }
+
+    /// The tabs the selected drawings belong to, or would belong to while one is dragged or drawn:
+    /// a dashed outline, so it's clear which tab a drawing moves with.
+    private func drawAttachments(_ ctx: CGContext, canvas: CanvasView) {
+        let store = canvas.store
+        let tabs = canvas.attachPreview ?? Set(store.selectedAnnotations.flatMap(\.tabIDs))
+        guard !tabs.isEmpty else { return }
+        let camera = store.camera
+        let radius = canvas.config.tabs.cornerRadius * camera.zoom + 6
+        ctx.saveGState()
+        ctx.setStrokeColor(Theme.accent.withAlphaComponent(0.75).cgColor)
+        ctx.setLineWidth(1.5)
+        ctx.setLineDash(phase: 0, lengths: [6, 4])
+        for id in tabs where !store.selection.contains(id) {
+            guard let node = store.node(id) else { continue }
+            let rect = camera.toScreen(canvas.displayFrame(node)).insetBy(dx: -6, dy: -6)
+            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
+        }
+        ctx.strokePath()
+        ctx.restoreGState()
     }
 
     private func isResizing(_ canvas: CanvasView) -> Bool {

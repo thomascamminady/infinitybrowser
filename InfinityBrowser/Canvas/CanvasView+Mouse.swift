@@ -43,7 +43,7 @@ extension CanvasView {
     func annotation(at screenPoint: CGPoint, layer: AnnotationLayer? = nil) -> Annotation? {
         let world = store.camera.toWorld(screenPoint)
         return store.document.annotations.reversed().first { annotation in
-            (layer == nil || annotation.layer == layer) && annotation.hitTest(world, tolerance: worldTolerance)
+            (layer == nil || annotation.layer == layer) && annotation.hitTest(world, tolerance: worldTolerance) && store.isShown(annotation)
         }
     }
 
@@ -300,12 +300,17 @@ extension CanvasView {
         }
         switch finished {
         case let .moving(_, before, ids):
+            attachPreview = nil
             if let target = canvasBarDropTarget(at: convert(event.locationInWindow, from: nil), moving: ids) {
                 dropOnCanvasBar(target, moving: ids, before: before)
             } else {
+                // Moved drawings now belong to the tab they were dropped on or beside.
+                if store.document != before { store.attachDrawings(ids) }
                 store.commit("Move", from: before)
             }
-        case let .resizing(_, _, _, _, before):
+        case let .resizing(id, _, _, _, before):
+            attachPreview = nil
+            if store.document != before { store.attachDrawings([id]) }
             store.commit("Resize", from: before)
         case .drawing:
             finishDrawing()
@@ -436,6 +441,13 @@ extension CanvasView {
         }
         var doc = before
         store.translate(ids, by: delta, in: &doc)
+        if store.attachesDrawings {
+            // Drawings of the tabs being dragged come along.
+            doc.followTabs(from: before)
+            // Dragging only drawings: outline the tab they'll belong to.
+            let drawings = doc.annotations.filter { ids.contains($0.id) }
+            attachPreview = !drawings.isEmpty && !ids.contains(where: { doc.node($0) != nil }) ? store.tabsForDrawings(drawings, in: doc) : nil
+        }
         store.document = doc
         layoutNodeViews()
         setNeedsRedraw()
@@ -464,8 +476,10 @@ extension CanvasView {
         var doc = before
         if let i = doc.nodeIndex(id) {
             doc.nodes[i].frame = rect
+            if store.attachesDrawings { doc.followTabs(from: before) }
         } else if let i = doc.annotationIndex(id) {
             doc.annotations[i].map(from: original, to: rect)
+            attachPreview = store.attachesDrawings ? store.tabsForDrawings([doc.annotations[i]], in: doc) : nil
         }
         store.document = doc
         layoutNodeViews()
@@ -475,7 +489,7 @@ extension CanvasView {
     func items(in worldRect: CGRect) -> Set<UUID> {
         let visible = store.structure.visibleIDs
         let nodes = store.document.nodes.filter { visible.contains($0.id) && worldRect.intersects($0.frame) }.map(\.id)
-        let annotations = store.document.annotations.filter { $0.intersects(worldRect) }.map(\.id)
+        let annotations = store.document.annotations.filter { $0.intersects(worldRect) && store.isShown($0) }.map(\.id)
         return Set(nodes + annotations)
     }
 
@@ -530,11 +544,15 @@ extension CanvasView {
             annotation.rect = fromCenter ? CGRect(corner: start - (corner - start), corner) : CGRect(corner: start, corner)
         }
         draft = annotation
+        attachPreview = store.attachesDrawings ? store.tabsForDrawings([annotation]) : nil
         overlay.needsDisplay = true
     }
 
     private func finishDrawing() {
-        defer { draft = nil }
+        defer {
+            draft = nil
+            attachPreview = nil
+        }
         guard var annotation = draft else { return }
         let minimum = 3 / store.camera.zoom
         switch annotation.kind {
@@ -551,7 +569,7 @@ extension CanvasView {
 
     private func erase(at screen: CGPoint) {
         let world = store.camera.toWorld(screen)
-        for annotation in store.document.annotations where annotation.hitTest(world, tolerance: 10 / store.camera.zoom) {
+        for annotation in store.document.annotations where annotation.hitTest(world, tolerance: 10 / store.camera.zoom) && store.isShown(annotation) {
             erasing.insert(annotation.id)
         }
         setNeedsRedraw()

@@ -347,6 +347,8 @@ final class CanvasStore {
         let before = document
         var doc = document
         change(&doc)
+        // Drawings go where their tabs went.
+        if attachesDrawings { doc.followTabs(from: before) }
         document = doc
         commit(actionName, from: before)
     }
@@ -665,7 +667,10 @@ final class CanvasStore {
     var newAnnotationScale: CGFloat { config.drawing.scaleWithZoom ? clamp(1 / camera.zoom, 0.25, 12) : 1 }
 
     func addAnnotation(_ annotation: Annotation, select: Bool = true) {
-        perform("Add \(annotation.kind.rawValue.capitalized)") { $0.annotations.append(annotation) }
+        perform("Add \(annotation.kind.rawValue.capitalized)") { doc in
+            doc.annotations.append(annotation)
+            attachDrawings([annotation.id], in: &doc)
+        }
         if select { selection = [annotation.id] }
     }
 
@@ -695,7 +700,7 @@ final class CanvasStore {
     // MARK: Selection-wide commands
 
     func selectAll() {
-        selection = structure.visibleIDs.union(document.annotations.map(\.id))
+        selection = structure.visibleIDs.union(document.annotations.filter(isShown).map(\.id))
     }
 
     func deleteSelection() {
@@ -723,16 +728,10 @@ final class CanvasStore {
         let offset = CGPoint(x: 32, y: 32)
         var newIDs: Set<UUID> = []
         let gap = config.layout.siblingGap
-        let selected = selection
+        // A duplicated tab brings its own drawings.
+        let selected = selection.union(drawingsBelonging(to: Set(selectedNodeIDs)).map(\.id))
         perform("Duplicate") { doc in
-            for annotation in doc.annotations where selected.contains(annotation.id) {
-                var copy = annotation
-                copy.id = UUID()
-                copy.seed = UInt64.random(in: 1 ... UInt64.max)
-                copy.translate(by: offset)
-                doc.annotations.append(copy)
-                newIDs.insert(copy.id)
-            }
+            var copies: [UUID: (id: UUID, from: CGRect, to: CGRect)] = [:]
             for node in doc.nodes where selected.contains(node.id) {
                 let preferred = node.frame.translated(by: CGPoint(x: 0, y: node.frame.height + gap))
                 let copy = BrowserNode(parentID: node.parentID, frame: doc.freeFrame(near: preferred, spacing: gap),
@@ -740,7 +739,27 @@ final class CanvasStore {
                                        isPrivate: node.isPrivate || isPrivateCanvas)
                 doc.nodes.append(copy)
                 newIDs.insert(copy.id)
+                copies[node.id] = (copy.id, node.frame, copy.frame)
             }
+            var loose: Set<UUID> = []
+            for annotation in doc.annotations where selected.contains(annotation.id) {
+                var copy = annotation
+                if !annotation.tabIDs.isEmpty, annotation.tabIDs.allSatisfy({ copies[$0] != nil }) {
+                    // Beside the copy of its tab, as it was beside the tab.
+                    let start = annotation.tabID.flatMap { copies[$0] }, end = annotation.endTabID.flatMap { copies[$0] }
+                    copy = annotation.following(start: start.map { ($0.from, $0.to) }, end: end.map { ($0.from, $0.to) })
+                    copy.tabID = start?.id
+                    copy.endTabID = end?.id
+                } else {
+                    copy.translate(by: offset)
+                }
+                copy.id = UUID()
+                copy.seed = UInt64.random(in: 1 ... UInt64.max)
+                if copy.tabID == nil { loose.insert(copy.id) }
+                doc.annotations.append(copy)
+                newIDs.insert(copy.id)
+            }
+            attachDrawings(loose, in: &doc)
         }
         if !newIDs.isEmpty { selection = newIDs }
     }
@@ -767,7 +786,10 @@ final class CanvasStore {
     func nudgeSelection(by delta: CGPoint) {
         guard !selection.isEmpty else { return }
         let selected = selection
-        perform("Move") { translate(selected, by: delta, in: &$0) }
+        perform("Move") { doc in
+            translate(selected, by: delta, in: &doc)
+            attachDrawings(selected, in: &doc)
+        }
     }
 
     // MARK: Persistence
@@ -1048,6 +1070,7 @@ final class CanvasStore {
                               text: "Welcome! ⌘-click a link to open it as a child tab.\nDrag the ⊕ beside a tab to connect it or spawn a child.",
                               style: AnnotationStyle(fontFamily: .normal, fontSize: 24))
         note.rect.size = TextMetrics.size(of: note)
+        note.tabID = start.id
         doc.annotations = [note]
         doc.camera = Camera(origin: CGPoint(x: -120, y: -220), zoom: 0.7)
         return doc

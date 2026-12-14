@@ -152,6 +152,8 @@ public enum ConfigTemplate {
         "drawing.opacity": "",
         "drawing.scaleWithZoom": "drawings made while zoomed out look the same size on screen",
         "drawing.keepToolActive": "stay on the drawing tool after each shape",
+        "drawing.attachToTabs": "a drawing on or beside a tab moves, hides and closes with it; arrows between tabs stretch",
+        "drawing.attachDistance": "how near a tab a drawing must be to belong to it (canvas points)",
         "drawing.ink": #"the "ink" color"#,
         "drawing.strokePalette": "colors in the style panel",
         "drawing.fillPalette": "",

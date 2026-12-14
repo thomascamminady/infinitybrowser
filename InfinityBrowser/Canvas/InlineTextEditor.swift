@@ -114,6 +114,8 @@ extension CanvasView {
                 if kind == .text { store.document.annotations[i].rect.size = TextMetrics.size(of: store.document.annotations[i]) }
             }
         }
+        // New text belongs to the tab it was written on or beside.
+        if store.document.annotation(id) != nil, textEditBaseline?.annotation(id) == nil { store.attachDrawings([id]) }
         if let baseline = textEditBaseline { store.commit("Edit Text", from: baseline) }
         textEditBaseline = nil
         window?.makeFirstResponder(self)

@@ -153,6 +153,12 @@ public struct Annotation: Codable, Equatable, Identifiable, Sendable {
     /// Multiplier for stroke width and font size. Drawings made while zoomed out get a larger
     /// scale so they look the same on screen as at 100%.
     public var scale: CGFloat
+    /// The tab this drawing belongs to (see Attachments.swift): it moves, hides and closes with it.
+    public var tabID: UUID?
+    /// For a line or arrow from one tab to another: the tab at its end. `tabID` is the one at its start.
+    public var endTabID: UUID?
+    /// The user detached it: it stays where it is on the canvas and never belongs to a tab.
+    public var staysOnCanvas: Bool
 
     public init(
         id: UUID = UUID(),
@@ -163,7 +169,10 @@ public struct Annotation: Codable, Equatable, Identifiable, Sendable {
         style: AnnotationStyle = AnnotationStyle(),
         seed: UInt64 = UInt64.random(in: 1 ... UInt64.max),
         layer: AnnotationLayer = .front,
-        scale: CGFloat = 1
+        scale: CGFloat = 1,
+        tabID: UUID? = nil,
+        endTabID: UUID? = nil,
+        staysOnCanvas: Bool = false
     ) {
         self.id = id
         self.kind = kind
@@ -174,9 +183,28 @@ public struct Annotation: Codable, Equatable, Identifiable, Sendable {
         self.seed = seed
         self.layer = layer
         self.scale = scale
+        self.tabID = tabID
+        self.endTabID = endTabID
+        self.staysOnCanvas = staysOnCanvas
     }
 
-    private enum CodingKeys: String, CodingKey { case id, kind, rect, points, text, style, seed, layer, scale }
+    private enum CodingKeys: String, CodingKey { case id, kind, rect, points, text, style, seed, layer, scale, tabID, endTabID, staysOnCanvas }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(rect, forKey: .rect)
+        try c.encode(points, forKey: .points)
+        try c.encode(text, forKey: .text)
+        try c.encode(style, forKey: .style)
+        try c.encode(seed, forKey: .seed)
+        try c.encode(layer, forKey: .layer)
+        try c.encode(scale, forKey: .scale)
+        try c.encodeIfPresent(tabID, forKey: .tabID)
+        try c.encodeIfPresent(endTabID, forKey: .endTabID)
+        if staysOnCanvas { try c.encode(true, forKey: .staysOnCanvas) }
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -189,6 +217,9 @@ public struct Annotation: Codable, Equatable, Identifiable, Sendable {
         seed = try c.decodeIfPresent(UInt64.self, forKey: .seed) ?? 1
         layer = try c.decodeIfPresent(AnnotationLayer.self, forKey: .layer) ?? .front
         scale = try c.decodeIfPresent(CGFloat.self, forKey: .scale) ?? 1
+        tabID = try? c.decodeIfPresent(UUID.self, forKey: .tabID)
+        endTabID = try? c.decodeIfPresent(UUID.self, forKey: .endTabID)
+        staysOnCanvas = (try? c.decodeIfPresent(Bool.self, forKey: .staysOnCanvas)) ?? false
     }
 
     /// The style as rendered: stroke width and font size multiplied by `scale`.
@@ -224,7 +255,8 @@ public struct Annotation: Codable, Equatable, Identifiable, Sendable {
 // MARK: - Document
 
 public struct CanvasDocument: Codable, Equatable, Sendable {
-    public static let currentVersion = 2
+    /// 3: drawings belong to tabs. Older files get their drawings attached once, on load.
+    public static let currentVersion = 3
 
     public var version: Int
     public var nodes: [BrowserNode]
@@ -273,6 +305,7 @@ public struct CanvasDocument: Codable, Equatable, Sendable {
         groups = (try? c.decodeIfPresent(LossyArray<TabGroup>.self, forKey: .groups))?.elements ?? []
         focusModeTabID = try? c.decodeIfPresent(UUID.self, forKey: .focusModeTabID)
         title = try? c.decodeIfPresent(String.self, forKey: .title)
+        if version < 3 { attachDrawings(Set(annotations.map(\.id))) }
         version = max(version, CanvasDocument.currentVersion)
     }
 
@@ -318,6 +351,7 @@ public struct CanvasDocument: Codable, Equatable, Sendable {
             a.style.strokeWidth = finite(a.style.strokeWidth, 2)
             a.style.fontSize = finite(a.style.fontSize, 28)
             a.style.opacity = clamp(finite(a.style.opacity, 1), 0, 1)
+            a.keepAttachments(to: ids)
             return a
         }
         let zoom = finite(camera.zoom, 1)
@@ -341,17 +375,21 @@ public struct ClosedTabs: Codable, Equatable, Sendable {
     /// Children that stayed open and moved up to the grandparent: child id → the closed tab it belonged to.
     /// Reopening puts them back.
     public var adoptedChildren: [UUID: UUID]
-    /// The group each closed tab was in, so reopening puts it back.
+    /// The group each closed tab (or drawing) was in, so reopening puts it back.
     public var groupOf: [UUID: UUID]
+    /// The drawings that belonged to the closed tabs; they come back with them.
+    public var annotations: [Annotation]
 
-    public init(nodes: [BrowserNode], closedAt: Date = Date(), adoptedChildren: [UUID: UUID] = [:], groupOf: [UUID: UUID] = [:]) {
+    public init(nodes: [BrowserNode], closedAt: Date = Date(), adoptedChildren: [UUID: UUID] = [:], groupOf: [UUID: UUID] = [:],
+                annotations: [Annotation] = []) {
         self.nodes = nodes
         self.closedAt = closedAt
         self.adoptedChildren = adoptedChildren
         self.groupOf = groupOf
+        self.annotations = annotations
     }
 
-    private enum CodingKeys: String, CodingKey { case nodes, closedAt, adoptedChildren, groupOf }
+    private enum CodingKeys: String, CodingKey { case nodes, closedAt, adoptedChildren, groupOf, annotations }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -359,6 +397,7 @@ public struct ClosedTabs: Codable, Equatable, Sendable {
         closedAt = (try? c.decodeIfPresent(Date.self, forKey: .closedAt)) ?? Date(timeIntervalSince1970: 0)
         adoptedChildren = (try? c.decodeIfPresent([UUID: UUID].self, forKey: .adoptedChildren)) ?? [:]
         groupOf = (try? c.decodeIfPresent([UUID: UUID].self, forKey: .groupOf)) ?? [:]
+        annotations = (try? c.decodeIfPresent(LossyArray<Annotation>.self, forKey: .annotations))?.elements ?? []
     }
 }
 
@@ -381,7 +420,10 @@ public extension CanvasDocument {
             var entry = entry
             entry.nodes = kept
             entry.adoptedChildren = entry.adoptedChildren.filter { keptIDs.contains($0.value) && !hidden.contains($0.key) }
-            entry.groupOf = entry.groupOf.filter { keptIDs.contains($0.key) }
+            let closedPrivate = Set(entry.nodes.filter(\.isPrivate).map(\.id))
+            entry.annotations = entry.annotations.filter { !$0.tabIDs.contains(where: { hidden.contains($0) || closedPrivate.contains($0) }) }
+            let keptDrawings = Set(entry.annotations.map(\.id))
+            entry.groupOf = entry.groupOf.filter { keptIDs.contains($0.key) || keptDrawings.contains($0.key) }
             return entry
         }
         return doc
@@ -395,12 +437,14 @@ public extension CanvasDocument {
         for node in nodes where !ids.contains(node.id) {
             if let parent = node.parentID, ids.contains(parent) { adopted[node.id] = parent }
         }
+        // Their drawings close with them (removeNodes takes them away) and come back on reopen.
+        let drawings = drawings(on: ids)
         let groupIndex = GroupIndex(self)
         var groupOf: [UUID: UUID] = [:]
-        for node in closed { if let group = groupIndex.parent[node.id] { groupOf[node.id] = group } }
+        for id in closed.map(\.id) + drawings.map(\.id) { if let group = groupIndex.parent[id] { groupOf[id] = group } }
         removeNodes(ids)
         guard limit > 0, !closed.isEmpty else { return }
-        closedTabs.append(ClosedTabs(nodes: closed, closedAt: now, adoptedChildren: adopted, groupOf: groupOf))
+        closedTabs.append(ClosedTabs(nodes: closed, closedAt: now, adoptedChildren: adopted, groupOf: groupOf, annotations: drawings))
         if closedTabs.count > limit { closedTabs.removeFirst(closedTabs.count - limit) }
     }
 
@@ -423,8 +467,16 @@ public extension CanvasDocument {
             let originalGrandparent = entry.nodes.first { $0.id == parent }?.parentID
             if nodes[i].parentID == originalGrandparent || nodes[i].parentID == nil { nodes[i].parentID = parent }
         }
+        // Their drawings, linked to the tabs that are still here.
+        let drawingIDs = Set(annotations.map(\.id))
+        var restoredDrawings: [UUID] = []
+        for var drawing in entry.annotations where !drawingIDs.contains(drawing.id) {
+            drawing.keepAttachments(to: existing)
+            annotations.append(drawing)
+            restoredDrawings.append(drawing.id)
+        }
         // Back into their groups, if those still exist.
-        for id in restored {
+        for id in restored + restoredDrawings {
             guard let group = entry.groupOf[id], let g = groups.firstIndex(where: { $0.id == group }) else { continue }
             if !groups[g].members.contains(id) { groups[g].members.append(id) }
         }
