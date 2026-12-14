@@ -130,7 +130,7 @@ public enum ConfigTemplate {
         "focusMode.pinch": "pinch in to leave focus mode; keep pinching out on a tab that fills the window to enter it",
         "focusMode.showTreeBar": "bar above the page with the tab's parents and children",
         "focusMode.restoreOnLaunch": "reopen in focus mode if the app was quit in it",
-        "minimap.visibility": #""always" | "auto" (only when something is off screen) | "never""#,
+        "minimap.visibility": #""always" | "auto" (only when something is off screen) | "never". Hiding it with M or its × is remembered; "never" hides it for good"#,
         "minimap.position": #""topLeft" | "topRight" | "bottomLeft" | "bottomRight""#,
         "minimap.width": "",
         "minimap.height": "",
@@ -163,7 +163,7 @@ public enum ConfigTemplate {
         "browser.javaScriptEnabled": "",
         "browser.revealDownloads": "show finished downloads in Finder",
         "browser.allowsBackForwardSwipe": "two-finger swipe for back/forward inside a page",
-        "browser.indexPageText": "remember each page's text (stored only on this Mac, next to the canvas) so Find Tab can search it",
+        "browser.indexPageText": "remember each page's text (stored only on this Mac, next to the canvas) so Search Tabs (⌘K) can search it",
         "browser.pageTextLimit": "characters kept per page for searching (1000–200000)",
         "browser.keepHistory": "remember visited pages (stored only on this Mac, next to the canvas) for address bar suggestions",
         "browser.historyLimit": "pages remembered (100–100000); the least visited are dropped first",
@@ -171,7 +171,7 @@ public enum ConfigTemplate {
         "browser.inlineCompletion": "complete what you type to an address you've visited (\"wik\" → \"wikipedia.org\")",
 
         "keyboard.tools": "only while the canvas has focus; several keys separated by spaces",
-        "keyboard.canvas": "only while the canvas has focus. navigateLeft/Right/Up/Down walk the tree in that direction on screen: towards the parent, a child or a sibling, depending on layout.direction",
+        "keyboard.canvas": "only while the canvas has focus. navigateLeft/Right/Up/Down walk the tree in that direction on screen: towards the parent, a child or a sibling, depending on layout.direction. toggleFocusMode fills the window with the selected tab",
         "keyboard.menu": "menu bar shortcuts",
 
         "persistence.autosaveDelay": "seconds after the last change before saving",

@@ -72,6 +72,10 @@ extension CanvasView {
         case "navigateDown": store.navigate(.down)
         case "toggleToolLock": store.toolLocked.toggle()
         case "toggleGrid": store.showGrid.toggle()
+        case "toggleMinimap": store.setMinimapShown(!store.showMinimap)
+        case "toggleFocusMode":
+            guard store.focusModeTabID != nil || store.targetNodeID != nil else { return false }
+            store.toggleFocusMode()
         case "showShortcuts": store.showingHelp.toggle()
         case "zoomToFit": store.zoomToFitAll()
         case "zoomToSelection": store.zoomToSelection()
@@ -285,6 +289,7 @@ extension CanvasView {
             menu.addItem(ClosureMenuItem("Zoom to Tab", symbol: "scope") { [weak self] in self?.store.focusNode(id) })
         }
         menu.addItem(ClosureMenuItem("Fill Window", symbol: "macwindow") { [weak self] in self?.store.fillWindow(with: id) })
+        if let item = familyMenuItem(for: id) { menu.addItem(item) }
         menu.addItem(ClosureMenuItem("New Child Tab", symbol: "plus.square.on.square") { [weak self] in
             self?.store.newChildTab(of: id)
         })
@@ -323,6 +328,10 @@ extension CanvasView {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(node?.url ?? "", forType: .string)
         })
+        menu.addItem(ClosureMenuItem(tabs.count > 1 ? "Move Tabs to New Window" : "Move Tab to New Window",
+                                     symbol: "macwindow.badge.plus") { [weak self] in
+            self?.store.moveToNewWindow(tabs)
+        })
         menu.addItem(.separator())
         menu.addItem(ClosureMenuItem("Close Tab", symbol: "xmark") { [weak self] in self?.store.closeNodes([id]) })
         if store.document.hasChildren(id) {
@@ -331,6 +340,30 @@ extension CanvasView {
             })
         }
         return menu
+    }
+
+    /// "Go To": the tab's parent and children (and siblings), each a click away.
+    func familyMenuItem(for id: UUID) -> NSMenuItem? {
+        let relatives = store.relatives(of: id)
+        guard !relatives.isEmpty else { return nil }
+        let item = NSMenuItem(title: "Go To", action: nil, keyEquivalent: "")
+        item.image = NSImage(systemSymbolName: "point.3.connected.trianglepath.dotted", accessibilityDescription: nil)
+        let submenu = NSMenu()
+        var last: CanvasStore.Relation?
+        for (relative, relation) in relatives {
+            guard let node = store.node(relative) else { continue }
+            if let last, last != relation { submenu.addItem(.separator()) }
+            if last != relation {
+                let heading = NSMenuItem(title: relation == .parent ? "Parent" : relation == .child ? "Children" : "Siblings", action: nil, keyEquivalent: "")
+                heading.isEnabled = false
+                submenu.addItem(heading)
+            }
+            last = relation
+            let symbol = relation == .parent ? "arrow.up.left" : relation == .child ? "arrow.down.right" : "arrow.left.arrow.right"
+            submenu.addItem(ClosureMenuItem(node.displayName, symbol: symbol) { [weak self] in self?.store.jumpToTab(relative) })
+        }
+        item.submenu = submenu
+        return item
     }
 
     /// A palette submenu; `nil` means no color.

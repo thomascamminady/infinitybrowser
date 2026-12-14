@@ -1,62 +1,29 @@
 import AppKit
 import CanvasCore
 
-/// Browsing history, for address bar suggestions. Kept in History.json next to the canvas.
+/// Browsing history, for address bar suggestions. Every window shares one `SharedHistory`.
 extension CanvasStore {
-    var historyURL: URL { storage.directory.appendingPathComponent("History.json") }
-
-    func loadHistory() {
-        guard config.browser.keepHistory else { return }
-        let url = historyURL
-        DispatchQueue.global(qos: .utility).async {
-            guard let data = try? Data(contentsOf: url), let loaded = try? JSONDecoder.history.decode(BrowsingHistory.self, from: data) else { return }
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                // Visits recorded while loading are replayed on top.
-                let recent = self.history
-                self.history = loaded
-                for entry in recent.entries.values {
-                    self.history.record(url: entry.url, title: entry.title, at: entry.lastVisit, limit: self.config.browser.historyLimit)
-                }
-                self.historyVersion &+= 1
-            }
-        }
-    }
+    var history: BrowsingHistory { sharedHistory.entries }
+    var historyVersion: Int { sharedHistory.version }
+    var historyURL: URL { sharedHistory.url }
 
     /// A page finished loading in a tab (`countVisit`), or its title changed later.
     func recordVisit(url: String, title: String, countVisit: Bool = true) {
-        guard config.browser.keepHistory,
-              history.record(url: url, title: title, countVisit: countVisit, limit: config.browser.historyLimit) else { return }
-        historyVersion &+= 1
-        historyDirty = true
-        historySave?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.saveHistory(synchronously: false) }
-        historySave = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+        sharedHistory.record(url: url, title: title, countVisit: countVisit)
     }
 
-    func saveHistory(synchronously: Bool) {
-        guard historyDirty, config.browser.keepHistory else { return }
-        historyDirty = false
-        historySave?.cancel()
-        guard let data = try? JSONEncoder.history.encode(history) else { return }
-        writeFile(data, to: historyURL, synchronously: synchronously)
-    }
+    func saveHistory(synchronously: Bool) { sharedHistory.save(synchronously: synchronously) }
 
     func forgetHistory() {
-        history = BrowsingHistory()
-        historyVersion &+= 1
+        sharedHistory.forget()
         addressIndexCache = nil
-        historyDirty = false
-        historySave?.cancel()
-        removeFile(historyURL)
     }
 
     /// History ▸ Clear: forgets visited pages and page text after asking.
     func confirmClearHistory() {
         let alert = NSAlert()
         alert.messageText = "Clear browsing history?"
-        alert.informativeText = "Forgets the pages you visited and the page text kept for Find Tab. Your tabs and canvas stay as they are."
+        alert.informativeText = "Forgets the pages you visited and the page text kept for Search Tabs, in every window. Your tabs and canvases stay as they are."
         alert.addButton(withTitle: "Clear History")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -65,7 +32,7 @@ extension CanvasStore {
 
     func clearHistory() {
         forgetHistory()
-        forgetPageText()
+        if let browser { browser.forEachStore { $0.forgetPageText() } } else { forgetPageText() }
     }
 
     /// Suggestions for an address field: open tabs (except the one being edited) and history.

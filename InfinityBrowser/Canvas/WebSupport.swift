@@ -94,3 +94,38 @@ enum StartPage {
         """
     }
 }
+
+/// A tab's page. Its context menu uses Safari's words for what each item does here: "Open Link in
+/// New Tab" opens a child tab next to this one, "Open Link in New Window" a new canvas.
+final class BrowserWebView: WKWebView {
+    /// Set by "Open Link in New Window" until WebKit asks for the new web view.
+    var nextPopupOpensWindow = false
+
+    private static let newTabTitles = [
+        "WKMenuItemIdentifierOpenLinkInNewWindow": "Open Link in New Tab",
+        "WKMenuItemIdentifierOpenImageInNewWindow": "Open Image in New Tab",
+        "WKMenuItemIdentifierOpenFrameInNewWindow": "Open Frame in New Tab",
+        "WKMenuItemIdentifierOpenMediaInNewWindow": "Open Video in New Tab",
+    ]
+
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        for item in menu.items {
+            if let id = item.identifier?.rawValue, let title = Self.newTabTitles[id] { item.title = title }
+        }
+        guard let index = menu.items.firstIndex(where: { $0.identifier?.rawValue == "WKMenuItemIdentifierOpenLinkInNewWindow" }) else { return }
+        let item = NSMenuItem(title: "Open Link in New Window", action: #selector(openLinkInNewWindow(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = menu.items[index]
+        menu.insertItem(item, at: index + 1)
+    }
+
+    /// Runs WebKit's own "open in new window" so it hands over the link, flagged to become a window.
+    @objc private func openLinkInNewWindow(_ sender: NSMenuItem) {
+        guard let original = sender.representedObject as? NSMenuItem, let action = original.action else { return }
+        nextPopupOpensWindow = true
+        NSApp.sendAction(action, to: original.target, from: original)
+        // WebKit asks right away; don't let a stale flag catch a later popup.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.nextPopupOpensWindow = false }
+    }
+}

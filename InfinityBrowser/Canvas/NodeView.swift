@@ -49,7 +49,7 @@ final class NodeView: NSView {
     init(node: BrowserNode, canvas: CanvasView, configuration: WKWebViewConfiguration, isPopup: Bool = false) {
         nodeID = node.id
         self.canvas = canvas
-        webView = WKWebView(frame: .zero, configuration: configuration)
+        webView = BrowserWebView(frame: .zero, configuration: configuration)
         super.init(frame: .zero)
         wantsLayer = true
         autoresizesSubviews = false
@@ -119,7 +119,7 @@ final class NodeView: NSView {
         let pageZoom = webView.pageZoom
         let frame = webView.frame
         teardown()
-        let fresh = WKWebView(frame: frame, configuration: canvas?.webConfiguration ?? Self.makeConfiguration(config))
+        let fresh = BrowserWebView(frame: frame, configuration: canvas?.webConfiguration ?? Self.makeConfiguration(config))
         fresh.isHidden = snapshot != nil
         addSubview(fresh, positioned: .below, relativeTo: snapshotView ?? header)
         configure(fresh, pageZoom: pageZoom)
@@ -430,10 +430,16 @@ extension NodeView: WKNavigationDelegate {
 // MARK: - UI (popups, dialogs, permissions)
 
 extension NodeView: WKUIDelegate {
-    /// Links with target="_blank", window.open() and "Open Link in New Window" become child tabs.
+    /// Links with target="_blank", window.open() and "Open Link in New Tab" become child tabs;
+    /// "Open Link in New Window" opens the link in a new window.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        canvas?.spawnChildWebView(parent: nodeID, configuration: configuration, url: navigationAction.request.url)
+        if let page = webView as? BrowserWebView, page.nextPopupOpensWindow {
+            page.nextPopupOpensWindow = false
+            if let url = navigationAction.request.url?.absoluteString { canvas?.store.browser?.newWindow(url: url) }
+            return nil
+        }
+        return canvas?.spawnChildWebView(parent: nodeID, configuration: configuration, url: navigationAction.request.url)
     }
 
     func webViewDidClose(_ webView: WKWebView) { requestClose() }

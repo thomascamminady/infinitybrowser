@@ -46,6 +46,7 @@ final class CanvasStore {
     var style = AnnotationStyle()
     var showGrid = true { didSet { canvas?.setNeedsRedraw() } }
     var snapToGrid = false
+    /// Change it with `setMinimapShown`, which remembers the choice.
     var showMinimap = true
     var showingHelp = false
     var showingSwitcher = false
@@ -96,16 +97,20 @@ final class CanvasStore {
     @ObservationIgnored var pageTextSave: DispatchWorkItem?
     @ObservationIgnored var pageTextDirty = false
     @ObservationIgnored var lastFindQuery = ""
-    @ObservationIgnored var history = BrowsingHistory()
-    @ObservationIgnored var historySave: DispatchWorkItem?
-    @ObservationIgnored var historyDirty = false
-    @ObservationIgnored var historyVersion = 0
+    @ObservationIgnored let sharedHistory: SharedHistory
+    /// The app's windows; nil in tests that make a store on its own.
+    @ObservationIgnored weak var browser: Browser?
     /// Open tabs and history prepared for the address field being edited.
     @ObservationIgnored var addressIndexCache: (key: AddressIndexKey, index: AddressIndex)?
     /// Bumped when drawings (or the config) change.
     @ObservationIgnored private(set) var annotationRevision = 0
     /// Menus read this rather than the document, so they don't rebuild on every change.
     private(set) var canReopenClosedTab = false
+    /// What to call this canvas in the window title and menus (see `CanvasDocument.name`).
+    private(set) var canvasName = ""
+    /// The window is gone: nothing more is written, so a deleted canvas stays deleted.
+    @ObservationIgnored var isClosed = false
+    var canvasID: String { environment.canvasID }
     /// Newest first; refreshed after a backup is written, not on every menu build.
     private(set) var backups: [DocumentStorage.Backup] = []
 
@@ -113,12 +118,13 @@ final class CanvasStore {
     var gridSize: CGFloat { config.grid.size }
     var zoomRange: ClosedRange<CGFloat> { config.camera.minZoom ... max(config.camera.maxZoom, config.camera.minZoom) }
 
-    init(environment: AppEnvironment = .current, settings: ConfigStore? = nil) {
+    init(environment: AppEnvironment = .current, settings: ConfigStore? = nil, history: SharedHistory? = nil) {
         self.environment = environment
         let settings = settings ?? ConfigStore(fileURL: environment.configURL)
         self.settings = settings
+        sharedHistory = history ?? SharedHistory(directory: environment.dataDirectory, settings: settings)
         let config = settings.config
-        let storage = DocumentStorage(directory: environment.dataDirectory,
+        let storage = DocumentStorage(directory: environment.canvasDirectory,
                                       backupInterval: config.persistence.backupInterval,
                                       keepRecent: config.persistence.keepRecentBackups,
                                       keepDaily: config.persistence.keepDailyBackups)
@@ -131,7 +137,8 @@ final class CanvasStore {
         case let .loaded(doc):
             loaded = doc
         case .fresh:
-            loaded = Self.welcomeDocument()
+            // A new window starts empty; only the very first canvas gets the welcome tab.
+            loaded = environment.canvasID == CanvasLibrary.mainID ? Self.welcomeDocument() : CanvasDocument()
         case let .recovered(doc, backup, damaged):
             loaded = doc
             let when = (storage.backups().first { $0.url == backup }?.date ?? Date()).formatted(date: .abbreviated, time: .shortened)
@@ -153,6 +160,7 @@ final class CanvasStore {
             preFocusCamera = loaded.camera
         }
         canReopenClosedTab = !loaded.closedTabs.isEmpty
+        canvasName = loaded.name
         backups = storage.backups()
         notices = startNotices
         applyConfigDefaults(config)
@@ -160,7 +168,6 @@ final class CanvasStore {
         let states = tabStates
         DispatchQueue.global(qos: .utility).async { states.prune(keeping: keep) }
         loadPageText()
-        loadHistory()
     }
 
     // MARK: Config
@@ -184,7 +191,7 @@ final class CanvasStore {
         if old.drawing != new.drawing { style = new.drawing.defaultStyle; toolLocked = new.drawing.keepToolActive }
         if old.grid.style != new.grid.style { showGrid = new.grid.style != .none }
         if old.snapping.snapToGrid != new.snapping.snapToGrid { snapToGrid = new.snapping.snapToGrid }
-        if old.minimap.visibility != new.minimap.visibility { showMinimap = new.minimap.visibility != .never }
+        if old.minimap.visibility != new.minimap.visibility { showMinimap = new.minimap.visibility != .never && minimapChoice }
         structureCache = nil
         if !zoomRange.contains(camera.zoom) {
             var c = camera
@@ -201,7 +208,28 @@ final class CanvasStore {
         toolLocked = config.drawing.keepToolActive
         showGrid = config.grid.style != .none
         snapToGrid = config.snapping.snapToGrid
-        showMinimap = config.minimap.visibility != .never
+        showMinimap = config.minimap.visibility != .never && minimapChoice
+    }
+
+    // MARK: Minimap
+
+    private static let minimapKey = "showMinimap"
+    private var remembersChoices: Bool { !environment.isTesting && environment.benchmark == nil }
+
+    /// Whether you last showed or hid the minimap (shown until you hide it).
+    private var minimapChoice: Bool {
+        guard remembersChoices, UserDefaults.standard.object(forKey: Self.minimapKey) != nil else { return true }
+        return UserDefaults.standard.bool(forKey: Self.minimapKey)
+    }
+
+    /// Shows or hides the minimap in every window, and keeps it that way at the next launch.
+    /// `minimap.visibility: "never"` in the config hides it regardless.
+    func setMinimapShown(_ shown: Bool) {
+        let shown = shown && config.minimap.visibility != .never
+        showMinimap = shown
+        guard remembersChoices else { return }
+        UserDefaults.standard.set(shown, forKey: Self.minimapKey)
+        browser?.forEachStore { if $0.showMinimap != shown { $0.showMinimap = shown } }
     }
 
     func updateNotices(for issues: [ConfigIssue]) {
@@ -294,6 +322,8 @@ final class CanvasStore {
         canvas?.syncNodes()
         updateMinimapNeeded()
         scheduleSave()
+        let name = document.name
+        if name != canvasName { canvasName = name }
     }
 
     // MARK: Tabs
@@ -398,7 +428,9 @@ final class CanvasStore {
         canvas?.focusAddressField(of: id)
     }
 
-    func closeNodes(_ ids: Set<UUID>, includingDescendants: Bool = false) {
+    /// Closes tabs. With `remember` false (moved to another window) they are not offered by
+    /// Reopen Last Closed Tab.
+    func closeNodes(_ ids: Set<UUID>, includingDescendants: Bool = false, remember: Bool = true) {
         guard !ids.isEmpty else { return }
         var doomed = ids
         if includingDescendants {
@@ -410,8 +442,9 @@ final class CanvasStore {
         let focusFallback = focusModeTabID.flatMap { focused in
             doomed.contains(focused) ? .some(document.ancestors(of: focused).first { !doomed.contains($0) }) : nil
         }
-        let limit = config.persistence.rememberClosedTabs
-        perform(doomed.count == 1 ? "Close Tab" : "Close Tabs") { $0.close(doomed, remember: limit) }
+        let limit = remember ? config.persistence.rememberClosedTabs : 0
+        let action = remember ? (doomed.count == 1 ? "Close Tab" : "Close Tabs") : "Move to New Window"
+        perform(action) { $0.close(doomed, remember: limit) }
         selection.subtract(doomed)
         if let active = activeNodeID, doomed.contains(active) { activeNodeID = nil }
         if let focusFallback {
@@ -474,6 +507,10 @@ final class CanvasStore {
         guard changed else { return }
         canvas?.setNeedsRedraw()
         scheduleSave()
+        if title != nil, document.nodes[i].parentID == nil {
+            let name = document.name
+            if name != canvasName { canvasName = name }
+        }
     }
 
     func setPageZoom(_ id: UUID, _ zoom: CGFloat) {
@@ -487,43 +524,79 @@ final class CanvasStore {
 
     enum ScreenDirection { case left, right, up, down }
 
-    /// Moves the selection along the tree the way it looks on screen: towards the parent,
-    /// into the children or to a sibling, depending on the layout direction.
+    /// One step along the tree.
+    enum TreeStep { case parent, child, previousSibling, nextSibling }
+
+    /// Moves the selection along the tree the way it looks on screen (⌥ + arrows on the canvas):
+    /// towards the parent, into the children or to a sibling, depending on the layout direction.
     func navigate(_ direction: ScreenDirection) {
-        let index = document.index
-        let visible = structure.visibleIDs
-        guard let current = targetNodeID ?? index.roots.first(where: { visible.contains($0.id) })?.id,
-              let currentFrame = node(current)?.frame else { return }
         let growth = config.layout.direction
-        let vertical = growth == .down || growth == .up
         let towardsChildren: ScreenDirection = switch growth { case .right: .right; case .left: .left; case .down: .down; case .up: .up }
         let towardsParent: ScreenDirection = switch growth { case .right: .left; case .left: .right; case .down: .up; case .up: .down }
+        let step: TreeStep = if direction == towardsParent { .parent }
+            else if direction == towardsChildren { .child }
+            else if direction == .down || direction == .right { .nextSibling }
+            else { .previousSibling }
+        go(step)
+    }
 
-        // Cross-axis position: siblings are ordered along it.
-        func cross(_ rect: CGRect) -> CGFloat { vertical ? rect.midX : rect.midY }
-        var target: UUID?
-        if direction == towardsParent {
-            target = index.parent(of: current)
-        } else if direction == towardsChildren {
-            // The child most in line with this tab.
-            target = index.children(of: current).filter { visible.contains($0.id) }
-                .min { abs(cross($0.frame) - cross(currentFrame)) < abs(cross($1.frame) - cross(currentFrame)) }?.id
-        } else {
-            let siblings = (index.parent(of: current).map { index.children(of: $0) } ?? index.roots)
-                .filter { visible.contains($0.id) }
-                .sorted { cross($0.frame) < cross($1.frame) }
-            if let i = siblings.firstIndex(where: { $0.id == current }) {
-                let forward = direction == .down || direction == .right
-                let j = i + (forward ? 1 : -1)
-                if siblings.indices.contains(j) { target = siblings[j].id }
-            }
-        }
-        guard let target else { NSSound.beep(); return }
+    /// Tab ▸ Go to Parent / Child / Sibling (⌥⌘ + arrows), on the canvas and in focus mode.
+    func go(_ step: TreeStep) {
+        let visible = structure.visibleIDs
+        guard let current = focusModeTabID ?? targetNodeID ?? document.index.roots.first(where: { visible.contains($0.id) })?.id else { return }
+        guard let target = tab(step, from: current) else { NSSound.beep(); return }
+        if focusModeTabID != nil { return switchFocusMode(to: target) }
         selection = [target]
         activeNodeID = target
         canvas?.bringToFront(target)
         revealNode(target)
     }
+
+    /// The parent, the child most in line with the tab, or the sibling before or after it (siblings
+    /// in the order they appear on screen). Only tabs that are showing.
+    func tab(_ step: TreeStep, from current: UUID) -> UUID? {
+        let index = document.index
+        let visible = structure.visibleIDs
+        guard let currentFrame = node(current)?.frame else { return nil }
+        let growth = config.layout.direction
+        let vertical = growth == .down || growth == .up
+        // Cross-axis position: siblings are ordered along it.
+        func cross(_ rect: CGRect) -> CGFloat { vertical ? rect.midX : rect.midY }
+        switch step {
+        case .parent:
+            return index.parent(of: current)
+        case .child:
+            return index.children(of: current).filter { visible.contains($0.id) }
+                .min { abs(cross($0.frame) - cross(currentFrame)) < abs(cross($1.frame) - cross(currentFrame)) }?.id
+        case .previousSibling, .nextSibling:
+            let siblings = (index.parent(of: current).map { index.children(of: $0) } ?? index.roots)
+                .filter { visible.contains($0.id) }
+                .sorted { cross($0.frame) < cross($1.frame) }
+            guard let i = siblings.firstIndex(where: { $0.id == current }) else { return nil }
+            let j = i + (step == .nextSibling ? 1 : -1)
+            return siblings.indices.contains(j) ? siblings[j].id : nil
+        }
+    }
+
+    /// A tab's parent and children, then its siblings: where Search Tabs starts before you type.
+    func relatives(of id: UUID?) -> [(id: UUID, relation: Relation)] {
+        guard let id, node(id) != nil else { return [] }
+        let index = document.index
+        let growth = config.layout.direction
+        let vertical = growth == .down || growth == .up
+        func order(_ nodes: [BrowserNode]) -> [BrowserNode] { nodes.sorted { vertical ? $0.frame.midX < $1.frame.midX : $0.frame.midY < $1.frame.midY } }
+        var result: [(UUID, Relation)] = []
+        if let parent = index.parent(of: id) {
+            result.append((parent, .parent))
+            result += order(index.children(of: parent)).filter { $0.id != id }.map { ($0.id, .sibling) }
+        }
+        let children = order(index.children(of: id)).map { ($0.id, Relation.child) }
+        let parentCount = result.isEmpty ? 0 : 1
+        result.insert(contentsOf: children, at: parentCount)
+        return result
+    }
+
+    enum Relation { case parent, child, sibling }
 
     // MARK: Annotations
 
@@ -649,7 +722,7 @@ final class CanvasStore {
     /// Coalesces saves: at most one pending write, `persistence.autosaveDelay` after the first change.
     /// Encoding and writing happen on a background queue.
     func scheduleSave() {
-        guard !saveScheduled else { return }
+        guard !saveScheduled, !isClosed else { return }
         saveScheduled = true
         let delay = config.persistence.autosaveDelay
         Task { [weak self] in
@@ -661,6 +734,7 @@ final class CanvasStore {
     }
 
     private func saveInBackground() {
+        guard !isClosed else { return }
         saveQueue.save(documentForSaving, to: currentStorage) { [weak self] result in
             switch result {
             case .success(nil): break
@@ -674,6 +748,7 @@ final class CanvasStore {
 
     /// Saves synchronously (on quit), including every open tab's history.
     func saveNow() {
+        guard !isClosed else { return }
         canvas?.saveTabStates(for: nil, synchronously: true)
         savePageText(synchronously: true)
         saveHistory(synchronously: true)
@@ -685,10 +760,12 @@ final class CanvasStore {
     }
 
     func writeTabState(_ data: Data, for id: UUID, synchronously: Bool = false) {
+        guard !isClosed else { return }
         saveQueue.writeTabState(data, for: id, store: tabStates, synchronously: synchronously)
     }
 
     func writeFile(_ data: Data, to url: URL, synchronously: Bool) {
+        guard !isClosed else { return }
         saveQueue.write(data, to: url, synchronously: synchronously)
     }
 
@@ -724,7 +801,7 @@ final class CanvasStore {
     func importDocument() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json, Self.excalidrawType]
-        panel.message = "Choose an exported canvas, or an Excalidraw drawing to add to this canvas."
+        panel.message = "Choose an exported canvas to open in a new window, or an Excalidraw drawing to add to this canvas."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         importFile(url)
     }
@@ -734,6 +811,8 @@ final class CanvasStore {
             let data = try Data(contentsOf: url)
             if Excalidraw.looksLikeScene(String(decoding: data.prefix(400), as: UTF8.self)) {
                 insert(try Excalidraw.parse(data), at: target ?? camera.worldCenter(viewSize: viewSize), actionName: "Import Excalidraw")
+            } else if let browser {
+                browser.newWindow(with: try DocumentStorage.decode(data))
             } else {
                 replaceDocument(with: try DocumentStorage.decode(data), actionName: "Import Canvas")
             }

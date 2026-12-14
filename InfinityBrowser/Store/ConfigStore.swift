@@ -9,6 +9,16 @@ struct AppEnvironment {
     var configURL: URL
     var isTesting = false
     var benchmark: BenchmarkRequest?
+    /// The canvas a window shows. Settings and history are shared; each canvas has its own files.
+    var canvasID = CanvasLibrary.mainID
+
+    var canvasDirectory: URL { CanvasLibrary.directory(for: canvasID, in: dataDirectory) }
+
+    func forCanvas(_ id: String) -> AppEnvironment {
+        var copy = self
+        copy.canvasID = id
+        return copy
+    }
 
     /// Benchmarks can force live pages at every zoom to measure the worst case.
     var allowSnapshots: Bool { benchmark?.liveBelowZoom != true }
@@ -87,6 +97,7 @@ final class ConfigStore {
     @ObservationIgnored private var pendingReload: Task<Void, Never>?
     @ObservationIgnored private var listeners: [(AppConfig, AppConfig) -> Void] = []
     @ObservationIgnored private var activationObserver: NSObjectProtocol?
+    @ObservationIgnored private var started = false
 
     init(fileURL: URL) {
         self.fileURL = fileURL
@@ -97,8 +108,11 @@ final class ConfigStore {
         listeners.append(listener)
     }
 
-    /// Loads the file, creating it from the template first if it doesn't exist.
+    /// Loads the file, creating it from the template first if it doesn't exist. Every window
+    /// shares one config; only the first call does anything.
     func start(watch: Bool = true) {
+        guard !started else { return }
+        started = true
         createIfMissing()
         reload(force: true)
         guard watch else { return }

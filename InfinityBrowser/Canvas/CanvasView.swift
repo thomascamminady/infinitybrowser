@@ -101,12 +101,13 @@ final class CanvasView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil {
+        if let window {
             installEventMonitors()
-            window?.makeFirstResponder(self)
-            window?.acceptsMouseMovedEvents = true
+            window.makeFirstResponder(self)
+            window.acceptsMouseMovedEvents = true
             updateStatsLink()
             startHibernationTimer()
+            watchWindow(window)
         } else {
             hibernationTimer?.invalidate()
             hibernationTimer = nil
@@ -115,6 +116,27 @@ final class CanvasView: NSView {
             observers.forEach(NotificationCenter.default.removeObserver)
             observers.removeAll()
         }
+    }
+
+    /// Tells the app which canvas is in front and when its window closes, and keeps each canvas's
+    /// window where it was.
+    private func watchWindow(_ window: NSWindow) {
+        let id = store.canvasID
+        let name = "Canvas \(id)"
+        if window.frameAutosaveName != name {
+            window.setFrameUsingName(name)
+            window.setFrameAutosaveName(name)
+        }
+        let center = NotificationCenter.default
+        // The main window, not the key one: a panel can be key while menu commands still belong
+        // to the window behind it.
+        observers.append(center.addObserver(forName: NSWindow.didBecomeMainNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.store.browser?.activate(id) }
+        })
+        observers.append(center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.store.browser?.windowWillClose(id) }
+        })
+        if window.isMainWindow { store.browser?.activate(id) }
     }
 
     override func updateTrackingAreas() {

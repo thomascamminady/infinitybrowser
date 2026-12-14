@@ -42,16 +42,25 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
 ## What it does
 
 - **Tabs are nodes, links are edges.** ⌘-click a link (or follow a `target="_blank"` link,
-  `window.open()`, or *Open Link in New Window*) and the page opens as a **child tab** next to its
+  `window.open()`, or *Open Link in New Tab*) and the page opens as a **child tab** next to its
   parent, connected by an edge. Drag the **⊕** handle beside a tab to open a new child exactly
   where you drop it, or drop it on another tab to connect the two. Your browsing becomes a visible tree.
   Edges leaving the same side of a tab fan out in order so they don't overlap or cross, follow the
   layout direction, and with `"style": "elbow"` share one trunk like an org chart.
-- **Focus mode.** Double-click a tab's header, press **⇧⌘\\**, or keep pinching out on a tab that
+- **Focus mode.** Press **F**, double-click a tab's header, press **⇧⌘\\**, or keep pinching out on a tab that
   fills the window: the page fills the window at 100%, like a tab in Safari, with a slim bar in the
   title bar showing its parents and children. Nothing on the canvas gets in the way while you read.
   When a page opens a new tab, the canvas **peeks** in for a moment so you see the tree grow, then
   the new tab fills the window. Pinch in (or ⇧⌘\\ again) to go back to the canvas.
+- **Get around the tree.** ⌥⌘↑ goes to a tab's parent, ⌥⌘↓ to its child, ⌥⌘← / ⌥⌘→ to its
+  siblings, on the canvas and in focus mode. Right-click a tab ▸ **Go To** lists its parent,
+  children and siblings, and ⌘K lists them first before you type.
+- **Windows are canvases.** File ▸ **New Window** (⌘N) starts a new canvas in its own window, and
+  *Open Link in New Window* opens a link in one. Window ▸ **Move Tab to New Window** takes a tab and
+  everything below it to a canvas of its own. Closing a window keeps its canvas under History ▸
+  **Recently Closed Windows** (an empty one is just deleted), and windows that were open when you
+  quit come back at launch. History and settings are shared by every window. The menus are named
+  and arranged as in Safari.
 - **Infinite canvas.** Pan with two-finger scroll, space-drag or the hand tool; pinch or ⌘-scroll to
   zoom from 4% to 400%. Pages are live `WKWebView`s that keep their layout at every zoom level.
 - **Labels, colors and groups.** Give a tab a short label (⌥⌘N) and a color; a root tab's color
@@ -72,7 +81,8 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
   page (sleeping tabs included), shows where the words appear, and flies the camera there. A tab
   found by its text opens with find in page already on the words. ⌘F finds in the current page
   (⌘G / ⇧⌘G or Return / ⇧Return step through the matches, "3 of 39"). The minimap shows the whole
-  canvas, with the same edges, colors and groups as the canvas.
+  canvas, with the same edges, colors and groups as the canvas. Hide it with **M**, the × on it or
+  the map button by the zoom controls; it stays hidden until you show it again.
 - **An address bar that knows where you've been.** Typing completes to the sites you visit most
   ("wik" → wikipedia.org, "en.wikipedia.org/wiki/L" → the page) and lists matching open tabs and
   history by address or title words. ↑↓ pick, Return opens, Escape drops the completion. An open
@@ -103,15 +113,19 @@ Press **?** in the app for the full cheat sheet. Every shortcut can be changed i
 
 | Tabs | | Canvas | |
 |---|---|---|---|
-| New tab · child tab | ⌘T · ⌥⌘T | Pan | scroll · space-drag · H |
+| New window (a new canvas) | ⌘N | Pan | scroll · space-drag · H |
+| New tab · child tab | ⌘T · ⌥⌘T | | |
 | Open link as child | ⌘-click (⇧⌘-click to jump) | Zoom | pinch · ⌘-scroll · ⌘= / ⌘− |
-| **Focus mode** | ⇧⌘\\ · double-click header · pinch | Fit all / selection | ⇧1 · ⇧2 |
+| **Focus mode** | F · ⇧⌘\\ · double-click header · pinch | Fit all / selection | ⇧1 · ⇧2 |
+| Go to parent · child | ⌥⌘↑ · ⌥⌘↓ | Walk the tree | ⌥ + arrows |
+| Go to previous · next sibling | ⌥⌘← · ⌥⌘→ | | |
 | Zoom to tab | ⌘↩ | Tidy up | ⌥⌘L |
 | Address bar | ⌘L | Grid / snap | G · ⇧⌘' |
-| Find tab (titles and page text) | ⌘K | Minimap | ⇧⌘M |
+| Search tabs (titles and page text) | ⌘K | Show · hide minimap | M · ⇧⌘M |
 | Find in page · next · previous | ⌘F · ⌘G · ⇧⌘G | | |
 | Label tab | ⌥⌘N | Group / ungroup | ⌘G · ⇧⌘G (when not finding) |
 | Reopen closed tab | ⇧⌘T | Copy as Excalidraw | ⇧⌘C |
+| Close window (kept in History) | ⇧⌘W | | |
 
 | Drawing | | Editing | |
 |---|---|---|---|
@@ -147,9 +161,10 @@ setting and its default, documented inline. Delete anything you don't want to ch
 |---|---|
 | Config | `~/.config/infinitybrowser/config.json` |
 | Canvas | `~/Library/Containers/io.github.thomascamminady.InfinityBrowser/Data/Library/Application Support/InfinityBrowser/canvas.json` |
+| Other windows' canvases | `Canvases/<id>/canvas.json` next to it, each with its own backups and tab history; `Canvases.json` lists them by name and which were open |
 | Backups, tab history | the `Backups` and `Sessions` folders next to it (File ▸ Show Canvas Data in Finder) |
 | Page text for search | `PageText.json` next to it; set `"browser": { "indexPageText": false }` to turn it off and delete it |
-| Browsing history | `History.json` next to it (address, title, visit count, last visit; at most `historyLimit` pages). Infinity Browser ▸ **Clear Browsing History…** empties it and the page text; `"keepHistory": false` stops recording and deletes it |
+| Browsing history | `History.json` next to it, shared by every window (address, title, visit count, last visit; at most `historyLimit` pages). History ▸ **Clear History…** empties it and the page text; `"keepHistory": false` stops recording and deletes it |
 
 ## Building and testing
 
@@ -194,6 +209,7 @@ phases, and reports frames per second and per-frame work. On an Apple-silicon Ma
 CanvasCore/              Swift package, no UI: pure, unit-tested logic
   Camera.swift           world ↔ screen transforms, zoom around a point, fit & fly-to
   Document.swift         tabs, drawings, closed-tab history; tolerant Codable document
+  Library.swift          the list of canvases (windows): names, which are open, recently closed
   Tree.swift, Layout…    tree queries, collapse, tidy layouts (tree, mind map, radial)
   Edges.swift, Spawn…    edge routing, where new tabs go, minimap projection
   Groups.swift           nested groups, bounds, pruning
@@ -204,7 +220,8 @@ CanvasCore/              Swift package, no UI: pure, unit-tested logic
   Sketch.swift           seeded rough.js-style hand-drawn paths and fills
 CanvasBench/             command-line benchmark of the core
 InfinityBrowser/
-  Store/                 @Observable CanvasStore: document, camera, selection, undo, focus mode, autosave
+  Store/                 Browser (windows, shared history) and one @Observable CanvasStore per window:
+                         document, camera, selection, undo, focus mode, autosave
   Canvas/                AppKit: CanvasView (grid, edges, gestures, animation), NodeView (WKWebView tab),
                          OverlayView (drawings, labels, selection), menus, drag & drop
   UI/                    SwiftUI chrome: toolbar, focus bar, style panel, minimap, tab switcher, help

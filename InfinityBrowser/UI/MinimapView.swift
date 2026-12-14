@@ -5,11 +5,30 @@ import SwiftUI
 /// Click to fly there, drag to pan, scroll to zoom, double-click a tab to focus it.
 struct MinimapView: View {
     @Bindable var store: CanvasStore
+    @State private var hovering = false
 
     var body: some View {
         let settings = store.config.minimap
         MinimapRepresentable(store: store)
             .frame(width: settings.width, height: settings.height)
+            .overlay(alignment: .topTrailing) {
+                if hovering {
+                    Button { store.setMinimapShown(false) } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20, height: 20)
+                            .background(.regularMaterial, in: Circle())
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Hide Minimap" + (store.keyBindings.keys(forCanvasAction: "toggleMinimap").first.map { " (\($0.description))" } ?? ""))
+                    .accessibilityLabel("Hide Minimap")
+                    .padding(4)
+                    .transition(.opacity)
+                }
+            }
+            .onHover { inside in withAnimation(.easeOut(duration: 0.12)) { hovering = inside } }
             .floatingPanel()
             .opacity(settings.opacity)
             .opacity(settings.visibility == .auto && !store.minimapNeeded ? 0 : 1)
@@ -416,7 +435,8 @@ struct TabSwitcher: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let results = Array(store.searchTabs(query).prefix(12))
+        let family = familyFirst()
+        let results = family.results
         ZStack(alignment: .top) {
             Color.black.opacity(0.12)
                 .ignoresSafeArea()
@@ -425,7 +445,7 @@ struct TabSwitcher: View {
             VStack(spacing: 0) {
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Find a tab by title, address or page text…", text: $query, selection: $selection)
+                    TextField("Search tabs by title, address or page text…", text: $query, selection: $selection)
                         .textFieldStyle(.plain)
                         .font(.system(size: 17))
                         .focused($focused)
@@ -444,8 +464,9 @@ struct TabSwitcher: View {
                             let node = result.node
                             Button { store.openSearchResult(result.match); isPresented = false } label: {
                                 HStack(spacing: 10) {
-                                    Image(systemName: node.parentID == nil ? "square.on.square" : "arrow.turn.down.right")
-                                        .foregroundStyle(.secondary)
+                                    let relation = family.relation[node.id]
+                                    Image(systemName: relation.map(Self.symbol) ?? (node.parentID == nil ? "square.on.square" : "arrow.turn.down.right"))
+                                        .foregroundStyle(relation == nil ? Color.secondary : Color.accentColor)
                                         .frame(width: 18)
                                     VStack(alignment: .leading, spacing: 1) {
                                         HStack(spacing: 6) {
@@ -470,6 +491,11 @@ struct TabSwitcher: View {
                                         }
                                     }
                                     Spacer()
+                                    if let relation {
+                                        Text(Self.name(relation))
+                                            .font(.system(size: 11, weight: .medium))
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
@@ -495,6 +521,36 @@ struct TabSwitcher: View {
         // Focusing the field selects its text; keep typed-ahead text and type after it instead.
         .onChange(of: focused) { if focused { selection = TextSelection(insertionPoint: query.endIndex) } }
         .onDisappear { store.switcherTypeAhead = "" }
+    }
+
+    /// Before anything is typed, the current tab's parent, children and siblings come first, so
+    /// ⌘K ↓ Return goes to a relative.
+    private func familyFirst() -> (results: [(node: BrowserNode, match: TabSearch.Match)], relation: [UUID: CanvasStore.Relation]) {
+        let all = store.searchTabs(query)
+        guard query.trimmingCharacters(in: .whitespaces).isEmpty else { return (Array(all.prefix(12)), [:]) }
+        let current = store.focusModeTabID ?? store.targetNodeID
+        let relatives = store.relatives(of: current)
+        let relation = Dictionary(relatives.map { ($0.id, $0.relation) }, uniquingKeysWith: { a, _ in a })
+        let byID = Dictionary(all.map { ($0.node.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let first = relatives.compactMap { byID[$0.id] }
+        let rest = all.filter { relation[$0.node.id] == nil && $0.node.id != current }
+        return (Array((first + rest).prefix(12)), relation)
+    }
+
+    static func symbol(_ relation: CanvasStore.Relation) -> String {
+        switch relation {
+        case .parent: "arrow.up.left"
+        case .child: "arrow.down.right"
+        case .sibling: "arrow.left.arrow.right"
+        }
+    }
+
+    static func name(_ relation: CanvasStore.Relation) -> String {
+        switch relation {
+        case .parent: "Parent"
+        case .child: "Child"
+        case .sibling: "Sibling"
+        }
     }
 
     private func takeTypeAhead() {

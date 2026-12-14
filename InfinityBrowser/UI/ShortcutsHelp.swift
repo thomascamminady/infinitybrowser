@@ -17,20 +17,24 @@ struct ShortcutsHelp: View {
     private var sections: [(String, [(String, String)])] {
         [
             ("Tabs", [
+                ("New window (a new canvas)", menu("newWindow")),
                 ("New tab · child tab", "\(menu("newTab")) · \(menu("newChildTab"))"),
                 ("Open link as child tab", "⌘-click"),
                 ("…the other way round", "⇧⌘-click"),
                 ("Connect / spawn", "drag the ⊕ beside a tab"),
                 ("Address bar", menu("openLocation")),
                 ("…pick a suggestion · drop the completion", "↑ ↓ Return · Escape"),
-                ("Focus mode (fill the window)", "\(menu("toggleFocusMode")) · double-click header · pinch"),
+                ("Focus mode (fill the window)", "\(canvas("toggleFocusMode")) · \(menu("toggleFocusMode")) · double-click header"),
                 ("Zoom to tab", menu("focusTab")),
-                ("Walk the tree", "\(canvas("navigateLeft")) \(canvas("navigateRight")) \(canvas("navigateUp")) \(canvas("navigateDown"))"),
-                ("Back · Forward · Reload", "\(menu("back")) · \(menu("forward")) · \(menu("reload"))"),
-                ("Find a tab (titles, addresses, page text)", menu("findTab")),
+                ("Go to parent · child", "\(menu("goToParent")) · \(menu("goToChild"))"),
+                ("Go to previous · next sibling", "\(menu("goToPreviousSibling")) · \(menu("goToNextSibling"))"),
+                ("Walk the tree on the canvas", "\(canvas("navigateLeft")) \(canvas("navigateRight")) \(canvas("navigateUp")) \(canvas("navigateDown"))"),
+                ("Back · Forward · Reload page", "\(menu("back")) · \(menu("forward")) · \(menu("reload"))"),
+                ("Search tabs (titles, addresses, page text)", menu("findTab")),
                 ("Find in page · next · previous", "\(menu("findInPage")) · \(menu("findNext")) · \(menu("findPrevious"))"),
                 ("Collapse children", menu("toggleChildren")),
-                ("Close · reopen closed", "\(menu("closeTab")) · \(menu("reopenClosedTab"))"),
+                ("Close tab · reopen last closed", "\(menu("closeTab")) · \(menu("reopenClosedTab"))"),
+                ("Close window (kept in History)", menu("closeWindow")),
             ]),
             ("Canvas", [
                 ("Pan", "Scroll · Space-drag · \(tool(.hand))"),
@@ -40,7 +44,7 @@ struct ShortcutsHelp: View {
                 ("Tidy up", menu("tidyUp")),
                 ("Snap to grid", menu("toggleSnapToGrid")),
                 ("Show grid", "\(canvas("toggleGrid")) · \(menu("toggleGrid"))"),
-                ("Minimap", menu("toggleMinimap")),
+                ("Show · hide the minimap", "\(canvas("toggleMinimap")) · \(menu("toggleMinimap"))"),
                 ("Settings file", menu("openSettings")),
             ]),
             ("Drawing", [

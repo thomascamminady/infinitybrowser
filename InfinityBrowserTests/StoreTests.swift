@@ -571,3 +571,124 @@ func makeStore(config: String? = nil) -> CanvasStore {
         #expect(abs(room - (OverlayView.labelHeight + 10)) < 0.001)
     }
 }
+
+@MainActor
+@Suite struct TreeJumpTests {
+    /// root → a, b (b below a); a → a1.
+    private func family() -> (CanvasStore, root: UUID, a: UUID, b: UUID, a1: UUID) {
+        let store = makeStore(config: #"{ "focusMode": { "animationDuration": 0, "peekSeconds": 0 }, "spawn": { "animate": false, "autoLayout": "off" } }"#)
+        let size = CGSize(width: 800, height: 600)
+        let root = store.addNode(url: "https://root.example", frame: CGRect(origin: .zero, size: size))
+        let a = store.addNode(url: "https://a.example", frame: CGRect(origin: CGPoint(x: 1200, y: 0), size: size))
+        let b = store.addNode(url: "https://b.example", frame: CGRect(origin: CGPoint(x: 1200, y: 900), size: size))
+        let a1 = store.addNode(url: "https://a1.example", frame: CGRect(origin: CGPoint(x: 2400, y: 0), size: size))
+        store.connect(a, to: root)
+        store.connect(b, to: root)
+        store.connect(a1, to: a)
+        return (store, root, a, b, a1)
+    }
+
+    @Test func stepsGoUpDownAndAcross() {
+        let (store, root, a, b, a1) = family()
+        store.selection = [a]
+        store.go(.parent)
+        #expect(store.selection == [root])
+        store.go(.child)
+        #expect(store.selection == [a], "the child most in line")
+        store.go(.nextSibling)
+        #expect(store.selection == [b])
+        store.go(.previousSibling)
+        #expect(store.selection == [a])
+        store.go(.child)
+        #expect(store.selection == [a1])
+    }
+
+    @Test func inFocusModeTheyChangeTheTabThatFillsTheWindow() {
+        let (store, root, a, _, _) = family()
+        store.enterFocusMode(a, animated: false)
+        store.go(.parent)
+        #expect(store.focusModeTabID == root)
+    }
+
+    @Test func relativesListParentChildrenThenSiblings() {
+        let (store, root, a, b, a1) = family()
+        let relatives = store.relatives(of: a)
+        #expect(relatives.map(\.id) == [root, a1, b])
+        #expect(relatives.map(\.relation) == [.parent, .child, .sibling])
+        #expect(store.relatives(of: root).map(\.id) == [a, b])
+    }
+
+    @Test func fAndMWorkOnTheCanvas() {
+        let (store, _, a, _, _) = family()
+        let canvas = CanvasView(store: store)
+        store.selection = [a]
+        #expect(canvas.performCanvasAction("toggleFocusMode"))
+        #expect(store.focusModeTabID == a)
+        let shown = store.showMinimap
+        #expect(canvas.performCanvasAction("toggleMinimap"))
+        #expect(store.showMinimap == !shown)
+    }
+
+    @Test func movingATabTakesItsSubtreeAndDropsTheLinkUp() {
+        let (store, root, a, _, a1) = family()
+        let moving = store.tabsToMove([a])
+        #expect(moving == [a, a1])
+        let moved = store.documentForMoving(moving, active: a)
+        #expect(Set(moved.nodes.map(\.id)) == [a, a1])
+        #expect(moved.node(a)?.parentID == nil, "its parent stays behind")
+        #expect(moved.node(a1)?.parentID == a)
+        store.closeNodes(moving, remember: false)
+        #expect(store.document.nodes.map(\.id) == [root, store.document.nodes.last!.id])
+        #expect(!store.canReopenClosedTab, "moved tabs aren't offered by Reopen Last Closed Tab")
+    }
+}
+
+@MainActor
+@Suite struct WindowTests {
+    @Test func closingKeepsACanvasUnlessItIsBlank() throws {
+        let environment = AppEnvironment.testing()
+        let browser = Browser(environment: environment)
+        #expect(browser.launchCanvasID == CanvasLibrary.mainID)
+
+        let main = browser.store(for: CanvasLibrary.mainID)
+        browser.windowAppeared(CanvasLibrary.mainID)
+        #expect(browser.activeStore === main)
+        #expect(main.browser === browser)
+
+        // A canvas with a page is kept for Recently Closed Windows.
+        let kept = browser.store(for: "kept")
+        browser.windowAppeared("kept")
+        kept.addNode(url: "https://kept.example", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        browser.windowWillClose("kept")
+        #expect(browser.library.recentlyClosed.map(\.id) == ["kept"])
+        #expect(browser.library.recentlyClosed.first?.tabCount == 1)
+        let keptFolder = CanvasLibrary.directory(for: "kept", in: environment.dataDirectory)
+        #expect(FileManager.default.fileExists(atPath: keptFolder.appendingPathComponent("canvas.json").path))
+
+        // A canvas with nothing in it is deleted.
+        let blank = browser.store(for: "blank")
+        browser.windowAppeared("blank")
+        blank.addNode(url: "", frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        browser.windowWillClose("blank")
+        #expect(browser.library.entry("blank") == nil)
+
+        // History is one for every window.
+        main.recordVisit(url: "https://shared.example/page", title: "Shared")
+        let other = browser.store(for: "other")
+        #expect(other.addressSuggestions(for: "shared.ex", editing: nil).completion == "shared.example")
+    }
+
+    @Test func aWindowCanStartFromTabs() throws {
+        let environment = AppEnvironment.testing()
+        let browser = Browser(environment: environment)
+        var doc = CanvasDocument()
+        doc.nodes = [BrowserNode(frame: CGRect(x: 0, y: 0, width: 800, height: 600), url: "https://moved.example", title: "Moved")]
+        browser.newWindow(with: doc)
+        // No SwiftUI here to open the window: the canvas is on disk, ready for it.
+        let folders = try FileManager.default.contentsOfDirectory(atPath: environment.dataDirectory.appendingPathComponent("Canvases").path)
+        #expect(folders.count == 1)
+        let store = browser.store(for: folders[0])
+        #expect(store.document.nodes.map(\.url) == ["https://moved.example"])
+        #expect(store.canvasName == "Moved")
+    }
+}

@@ -229,7 +229,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         public var javaScriptEnabled = true
         public var revealDownloads = true
         public var allowsBackForwardSwipe = true
-        /// Remember the text of each page (on this Mac only) so Find Tab can search it.
+        /// Remember the text of each page (on this Mac only) so Search Tabs (⌘K) can search it.
         public var indexPageText = true
         /// Characters kept per page for searching.
         public var pageTextLimit = 20000
@@ -256,12 +256,16 @@ public struct AppConfig: Codable, Equatable, Sendable {
             "toggleToolLock": "q", "toggleGrid": "g", "showShortcuts": "shift+/",
             "zoomToFit": "shift+1", "zoomToSelection": "shift+2",
             "deleteSelection": "delete forwarddelete", "editSelection": "return", "deselect": "escape",
-            "newChildTab": "tab",
+            "newChildTab": "tab", "toggleFocusMode": "f", "toggleMinimap": "m",
         ]
         /// Menu shortcuts. Use "" to remove one.
         public var menu: [String: String] = [
-            "newTab": "cmd+t", "newChildTab": "cmd+opt+t", "openLocation": "cmd+l", "closeTab": "cmd+w",
-            "reopenClosedTab": "cmd+shift+t", "detachTab": "",
+            "newWindow": "cmd+n", "newTab": "cmd+t", "newChildTab": "cmd+opt+t", "openLocation": "cmd+l",
+            "closeWindow": "cmd+shift+w", "closeTab": "cmd+w", "reopenClosedTab": "cmd+shift+t",
+            "reopenClosedWindow": "", "moveTabToNewWindow": "", "detachTab": "",
+            "stopLoading": "cmd+.", "reloadFromOrigin": "cmd+opt+r",
+            "goToParent": "cmd+opt+up", "goToChild": "cmd+opt+down",
+            "goToPreviousSibling": "cmd+opt+left", "goToNextSibling": "cmd+opt+right",
             "findTab": "cmd+k", "importCanvas": "cmd+shift+o", "exportCanvas": "cmd+shift+e", "duplicate": "cmd+d",
             "back": "cmd+[", "forward": "cmd+]", "reload": "cmd+r", "focusTab": "cmd+return",
             "fillWindow": "cmd+opt+f", "toggleChildren": "cmd+opt+.", "nextTab": "cmd+shift+]",

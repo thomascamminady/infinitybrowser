@@ -10,7 +10,7 @@ struct ToolbarView: View {
     var body: some View {
         HStack(spacing: 2) {
             ToolbarButton(symbol: "plus", help: "New Tab\(menu("newTab"))") { store.newTab() }
-            ToolbarButton(symbol: "magnifyingglass", help: "Find Tab\(menu("findTab"))") { store.showingSwitcher.toggle() }
+            ToolbarButton(symbol: "magnifyingglass", help: "Search Tabs\(menu("findTab"))") { store.showingSwitcher.toggle() }
 
             Divider().frame(height: 22).padding(.horizontal, 4)
 
@@ -102,6 +102,15 @@ struct ZoomControls: View {
             }
             ToolbarButton(symbol: "arrow.uturn.forward", help: "Redo (⇧⌘Z)") {
                 store.canvas?.window?.undoManager?.redo()
+            }
+            if store.config.minimap.visibility != .never {
+                Divider().frame(height: 22).padding(.horizontal, 4)
+                let key = store.keyBindings.keys(forCanvasAction: "toggleMinimap").first.map { " (\($0.description))" } ?? ""
+                ToolbarButton(symbol: store.showMinimap ? "map.fill" : "map",
+                              help: (store.showMinimap ? "Hide Minimap" : "Show Minimap") + key) {
+                    store.setMinimapShown(!store.showMinimap)
+                }
+                .accessibilityLabel(store.showMinimap ? "Hide Minimap" : "Show Minimap")
             }
         }
         .floatingPanel()

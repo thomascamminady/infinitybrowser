@@ -1,58 +1,92 @@
 import AppKit
 import CanvasCore
 import SwiftUI
+import WebKit
 
 @main
 struct InfinityBrowserApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var store = CanvasStore()
+    @State private var browser = Browser()
 
     var body: some Scene {
-        Window("Infinity Browser", id: "canvas") {
-            ContentView(store: store)
-                .frame(minWidth: 720, minHeight: 480)
-                .onAppear {
-                    appDelegate.store = store
-                    store.startConfig()
-                    if let request = store.environment.benchmark { BenchmarkRunner.start(request, store: store) }
-                }
+        // One window per canvas. The value is the canvas id, so SwiftUI never opens two windows on
+        // the same canvas.
+        WindowGroup(id: "canvas", for: String.self) { $canvasID in
+            CanvasWindow(browser: browser, canvasID: canvasID)
+                .onAppear { appDelegate.browser = browser }
+        } defaultValue: {
+            browser.launchCanvasID
         }
         .windowStyle(.hiddenTitleBar)
         .windowToolbarStyle(.unifiedCompact)
         .defaultSize(width: 1440, height: 900)
-        .commands { AppCommands(store: store, settings: store.settings) }
+        .commands { AppCommands(browser: browser, settings: browser.settings) }
+    }
+}
+
+/// A window and its canvas.
+struct CanvasWindow: View {
+    let browser: Browser
+    let canvasID: String
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        let store = browser.store(for: canvasID)
+        ContentView(store: store)
+            .frame(minWidth: 720, minHeight: 480)
+            .navigationTitle(store.canvasName)
+            .onAppear {
+                let openWindow = openWindow
+                browser.openWindowAction = { openWindow(id: "canvas", value: $0) }
+                browser.windowAppeared(canvasID)
+            }
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    var store: CanvasStore?
+    var browser: Browser?
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+    /// Before any window closes for quitting, so their canvases stay open for the next launch.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated { browser?.beginTerminating() }
+        return .terminateNow
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
-        MainActor.assumeIsolated { store?.saveNow() }
+        MainActor.assumeIsolated { browser?.willTerminate() }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
     }
 
-    /// Links opened with this app (e.g. when set as default browser) land on the canvas.
+    /// Links opened with this app (e.g. when set as default browser) open as tabs in the front window.
     func application(_ application: NSApplication, open urls: [URL]) {
         MainActor.assumeIsolated {
-            for url in urls { store?.addNode(url: url.absoluteString) }
+            guard let browser else { return }
+            if let store = browser.activeStore {
+                for url in urls { store.addNode(url: url.absoluteString) }
+            } else {
+                for url in urls { browser.newWindow(url: url.absoluteString) }
+            }
         }
     }
 }
 
-/// Menu bar commands. Every shortcut comes from `keyboard.menu` in the config file.
-/// Single-key canvas shortcuts live in `CanvasView.keyDown` so they never interfere with
-/// typing into web pages.
+/// Menu bar commands, named and placed like Safari's where Safari has the same command. Every
+/// shortcut comes from `keyboard.menu` in the config file. Single-key canvas shortcuts live in
+/// `CanvasView.keyDown` so they never interfere with typing into web pages.
 struct AppCommands: Commands {
-    let store: CanvasStore
+    let browser: Browser
     let settings: ConfigStore
 
-    private func key(_ name: String) -> KeyboardShortcut? { store.keyBindings.shortcut(name) }
+    /// The front window's canvas.
+    private var store: CanvasStore? { browser.activeStore }
+    private var noWindow: Bool { store == nil }
+
+    private func key(_ name: String) -> KeyboardShortcut? { browser.keyBindings.shortcut(name) }
 
     /// A shortcut shared with Find Next / Find Previous (⌘G is also Group) finds while the find bar
     /// is open and does its other job otherwise.
@@ -62,8 +96,13 @@ struct AppCommands: Commands {
         let others = ["group", "ungroup"].compactMap(key)
         let shared = finding ? others.contains(shortcut) : findKeys.contains(shortcut)
         guard shared else { return shortcut }
-        return (store.findBar != nil) == finding ? shortcut : nil
+        return (store?.findBar != nil) == finding ? shortcut : nil
     }
+
+    /// The tab that tab commands act on.
+    private var targetTab: UUID? { store?.targetNodeID }
+    /// Its web view, looked up when a command runs.
+    private var webView: WKWebView? { store?.webView(for: targetTab) }
 
     var body: some Commands {
         CommandGroup(replacing: .appInfo) {
@@ -84,164 +123,266 @@ struct AppCommands: Commands {
                 .keyboardShortcut(key("reloadSettings"))
             Button("Show Settings File in Finder") { settings.revealInFinder() }
             Button("Reset Settings to Defaults…") { confirmReset() }
-            Divider()
-            Button("Clear Browsing History…") { store.confirmClearHistory() }
         }
 
+        // File
         CommandGroup(replacing: .newItem) {
-            Button("New Tab") { store.newTab() }
+            Button("New Window") { browser.newWindow() }
+                .keyboardShortcut(key("newWindow"))
+            Button("New Tab") { store?.newTab() }
                 .keyboardShortcut(key("newTab"))
-            Button("New Child Tab") { store.newChildTab() }
+                .disabled(noWindow)
+            Button("New Child Tab") { store?.newChildTab() }
                 .keyboardShortcut(key("newChildTab"))
+                .disabled(noWindow)
             Button("Open Location…") {
+                guard let store else { return }
                 if let id = store.targetNodeID { store.canvas?.focusAddressField(of: id) } else { store.newTab() }
             }
             .keyboardShortcut(key("openLocation"))
+            .disabled(noWindow)
             Divider()
-            Button("Close Tab") {
+            Button("Close Window") { NSApp.mainWindow?.performClose(nil) }
+                .keyboardShortcut(key("closeWindow"))
+            Button(closeTabTitle) {
+                guard let store else { return }
                 let ids = Set(store.selectedNodeIDs)
                 if !ids.isEmpty { store.closeNodes(ids) } else if let id = store.targetNodeID { store.closeNodes([id]) }
             }
             .keyboardShortcut(key("closeTab"))
-            Button("Reopen Closed Tab") { store.reopenClosedTab() }
-                .keyboardShortcut(key("reopenClosedTab"))
-                .disabled(!store.canReopenClosedTab)
+            .disabled(noWindow)
             Divider()
-            Button("Import Canvas…") { store.importDocument() }
+            Button("Import…") { store?.importDocument() }
                 .keyboardShortcut(key("importCanvas"))
-            Button("Export Canvas…") { store.exportDocument() }
+                .disabled(noWindow)
+            Button("Export Canvas…") { store?.exportDocument() }
                 .keyboardShortcut(key("exportCanvas"))
-            Button("Export as Excalidraw…") { store.exportExcalidraw() }
+                .disabled(noWindow)
+            Button("Export as Excalidraw…") { store?.exportExcalidraw() }
                 .keyboardShortcut(key("exportExcalidraw"))
+                .disabled(noWindow)
             Menu("Restore from Backup") {
-                let backups = store.backups
+                let backups = store?.backups ?? []
                 if backups.isEmpty {
                     Text("No backups yet")
                 } else {
                     ForEach(backups.prefix(30), id: \.url) { backup in
-                        Button(backup.date.formatted(date: .abbreviated, time: .shortened)) { store.restoreBackup(backup) }
+                        Button(backup.date.formatted(date: .abbreviated, time: .shortened)) { store?.restoreBackup(backup) }
                     }
                 }
                 Divider()
-                Button("Show Backups in Finder") { NSWorkspace.shared.open(store.storage.backupDirectory) }
+                Button("Show Backups in Finder") { if let store { NSWorkspace.shared.open(store.storage.backupDirectory) } }
             }
-            Button("Show Canvas Data in Finder") { store.revealDataFolder() }
+            .disabled(noWindow)
+            Button("Show Canvas Data in Finder") { store?.revealDataFolder() }
+                .disabled(noWindow)
         }
 
+        // SwiftUI's Close and Close All: Close Window and Close Tab above do their jobs.
+        CommandGroup(replacing: .saveItem) {}
+
+        // Edit
         CommandGroup(replacing: .textEditing) {
             Menu("Find") {
-                Button("Find…") { store.showFindBar() }
+                Button("Find…") { store?.showFindBar() }
                     .keyboardShortcut(key("findInPage"))
-                Button("Find Next") { store.findNext(backwards: false) }
+                Button("Find Next") { store?.findNext(backwards: false) }
                     .keyboardShortcut(key("findNext", finding: true))
-                Button("Find Previous") { store.findNext(backwards: true) }
+                Button("Find Previous") { store?.findNext(backwards: true) }
                     .keyboardShortcut(key("findPrevious", finding: true))
             }
+            .disabled(noWindow)
         }
 
         CommandGroup(after: .pasteboard) {
-            Button("Duplicate") { store.duplicateSelection() }
+            Button("Duplicate") { store?.duplicateSelection() }
                 .keyboardShortcut(key("duplicate"))
-            Button("Copy as Excalidraw") { store.copyAsExcalidraw() }
+                .disabled(noWindow)
+            Button("Copy as Excalidraw") { store?.copyAsExcalidraw() }
                 .keyboardShortcut(key("copyAsExcalidraw"))
+                .disabled(noWindow)
+        }
+
+        // View
+        CommandGroup(before: .toolbar) {
+            Button(store?.focusModeTabID == nil ? "Focus Mode" : "Show Canvas") { store?.toggleFocusMode() }
+                .keyboardShortcut(key("toggleFocusMode"))
+                .disabled(noWindow)
+            Divider()
+            Button("Stop") { webView?.stopLoading() }
+                .keyboardShortcut(key("stopLoading"))
+                .disabled(targetTab == nil)
+            Button("Reload Page") { webView?.reload() }
+                .keyboardShortcut(key("reload"))
+                .disabled(targetTab == nil)
+            Button("Reload Page From Origin") { webView?.reloadFromOrigin() }
+                .keyboardShortcut(key("reloadFromOrigin"))
+                .disabled(targetTab == nil)
+            Divider()
+            Button("Zoom In") { store?.zoomIn() }
+                .keyboardShortcut(key("zoomIn"))
+            Button("Zoom Out") { store?.zoomOut() }
+                .keyboardShortcut(key("zoomOut"))
+            Button("Actual Size") { store?.resetZoom() }
+                .keyboardShortcut(key("actualSize"))
+            Button("Zoom to Fit") { store?.zoomToFitAll() }
+                .keyboardShortcut(key("zoomToFit"))
+            Button("Zoom to Selection") { store?.zoomToSelection() }
+                .keyboardShortcut(key("zoomToSelection"))
+            Divider()
+            Button("Zoom Page In") { changePageZoom { $0 * 1.1 } }
+                .keyboardShortcut(key("pageZoomIn"))
+                .disabled(targetTab == nil)
+            Button("Zoom Page Out") { changePageZoom { $0 / 1.1 } }
+                .keyboardShortcut(key("pageZoomOut"))
+                .disabled(targetTab == nil)
+            Button("Actual Page Size") { changePageZoom { _ in 1 } }
+                .keyboardShortcut(key("pageZoomReset"))
+                .disabled(targetTab == nil)
+            Divider()
+            Toggle("Show Grid", isOn: Binding(get: { store?.showGrid ?? false }, set: { store?.showGrid = $0 }))
+                .keyboardShortcut(key("toggleGrid"))
+                .disabled(noWindow)
+            Toggle("Show Minimap", isOn: Binding(get: { store?.showMinimap ?? false }, set: { store?.setMinimapShown($0) }))
+                .keyboardShortcut(key("toggleMinimap"))
+                .disabled(noWindow)
+            Divider()
+        }
+
+        CommandMenu("History") {
+            Button("Back") { webView?.goBack() }
+                .keyboardShortcut(key("back"))
+                .disabled(targetTab == nil)
+            Button("Forward") { webView?.goForward() }
+                .keyboardShortcut(key("forward"))
+                .disabled(targetTab == nil)
+            Divider()
+            Button("Reopen Last Closed Tab") { store?.reopenClosedTab() }
+                .keyboardShortcut(key("reopenClosedTab"))
+                .disabled(store?.canReopenClosedTab != true)
+            Button("Reopen Last Closed Window") { browser.reopenLastClosedWindow() }
+                .keyboardShortcut(key("reopenClosedWindow"))
+                .disabled(browser.library.recentlyClosed.isEmpty)
+            Menu("Recently Closed Windows") {
+                let closed = browser.library.recentlyClosed
+                if closed.isEmpty {
+                    Text("No closed windows")
+                } else {
+                    ForEach(closed.prefix(25)) { entry in
+                        Button(entry.menuTitle) { browser.reopen(entry.id) }
+                    }
+                }
+            }
+            Divider()
+            Button("Clear History…") { store?.confirmClearHistory() }
+                .disabled(noWindow)
         }
 
         CommandMenu("Tab") {
-            Button("Back") { store.webView(for: store.targetNodeID)?.goBack() }
-                .keyboardShortcut(key("back"))
-            Button("Forward") { store.webView(for: store.targetNodeID)?.goForward() }
-                .keyboardShortcut(key("forward"))
-            Button("Reload") { store.webView(for: store.targetNodeID)?.reload() }
-                .keyboardShortcut(key("reload"))
-            Divider()
-            Button("Find Tab…") { store.showingSwitcher.toggle() }
+            Button("Search Tabs…") { store?.showingSwitcher.toggle() }
                 .keyboardShortcut(key("findTab"))
-            Button(store.focusModeTabID == nil ? "Focus Mode" : "Show Canvas") { store.toggleFocusMode() }
-                .keyboardShortcut(key("toggleFocusMode"))
-            Button("Zoom to Tab") { if let id = store.targetNodeID { store.focusNode(id) } }
+                .disabled(noWindow)
+            Divider()
+            Button("Go to Parent") { store?.go(.parent) }
+                .keyboardShortcut(key("goToParent"))
+                .disabled(targetTab == nil)
+            Button("Go to Child") { store?.go(.child) }
+                .keyboardShortcut(key("goToChild"))
+                .disabled(targetTab == nil)
+            Button("Go to Previous Sibling") { store?.go(.previousSibling) }
+                .keyboardShortcut(key("goToPreviousSibling"))
+                .disabled(targetTab == nil)
+            Button("Go to Next Sibling") { store?.go(.nextSibling) }
+                .keyboardShortcut(key("goToNextSibling"))
+                .disabled(targetTab == nil)
+            Divider()
+            Button("Zoom to Tab") { if let id = targetTab { store?.focusNode(id) } }
                 .keyboardShortcut(key("focusTab"))
-            Button("Fill Window") { if let id = store.targetNodeID { store.fillWindow(with: id) } }
+                .disabled(targetTab == nil)
+            Button("Fill Window") { if let id = targetTab { store?.fillWindow(with: id) } }
                 .keyboardShortcut(key("fillWindow"))
-            Button("Collapse / Expand Children") { if let id = store.targetNodeID { store.toggleCollapsed(id) } }
+                .disabled(targetTab == nil)
+            Button("Collapse / Expand Children") { if let id = targetTab { store?.toggleCollapsed(id) } }
                 .keyboardShortcut(key("toggleChildren"))
-            Button("Select Subtree") { if let id = store.targetNodeID { store.selectSubtree(of: id) } }
-            Button("Detach from Parent") { if let id = store.targetNodeID { store.connect(id, to: nil) } }
+                .disabled(targetTab == nil)
+            Button("Select Subtree") { if let id = targetTab { store?.selectSubtree(of: id) } }
+                .disabled(targetTab == nil)
+            Button("Detach from Parent") { if let id = targetTab { store?.connect(id, to: nil) } }
                 .keyboardShortcut(key("detachTab"))
+                .disabled(targetTab == nil)
             Button("Label…") {
+                guard let store else { return }
                 let ids = store.selectedNodeIDs.isEmpty ? [store.targetNodeID].compactMap(\.self) : store.selectedNodeIDs
                 if !ids.isEmpty { store.promptForLabel(ids) }
             }
             .keyboardShortcut(key("labelTab"))
-            Divider()
-            Button("Zoom Page In") { if let id = store.targetNodeID { store.setPageZoom(id, (store.node(id)?.pageZoom ?? 1) * 1.1) } }
-                .keyboardShortcut(key("pageZoomIn"))
-            Button("Zoom Page Out") { if let id = store.targetNodeID { store.setPageZoom(id, (store.node(id)?.pageZoom ?? 1) / 1.1) } }
-                .keyboardShortcut(key("pageZoomOut"))
-            Button("Actual Page Size") { if let id = store.targetNodeID { store.setPageZoom(id, 1) } }
-                .keyboardShortcut(key("pageZoomReset"))
-            Divider()
-            Button("Next Tab") { store.cycleTabs(forward: true) }
-                .keyboardShortcut(key("nextTab"))
-            Button("Previous Tab") { store.cycleTabs(forward: false) }
-                .keyboardShortcut(key("previousTab"))
+            .disabled(targetTab == nil)
         }
 
         CommandMenu("Arrange") {
-            Button("Tidy Up") { store.tidyUp() }
+            Button("Tidy Up") { store?.tidyUp() }
                 .keyboardShortcut(key("tidyUp"))
             Divider()
-            Button("Group") { store.groupSelection() }
+            Button("Group") { store?.groupSelection() }
                 .keyboardShortcut(key("group", finding: false))
-            Button("Ungroup") { store.ungroupSelection() }
+            Button("Ungroup") { store?.ungroupSelection() }
                 .keyboardShortcut(key("ungroup", finding: false))
             Divider()
             Menu("Arrange As") {
-                Button("Tree, Left to Right") { store.tidyUp(mode: .tree, direction: .right) }
-                Button("Tree, Top to Bottom") { store.tidyUp(mode: .tree, direction: .down) }
-                Button("Tree, Right to Left") { store.tidyUp(mode: .tree, direction: .left) }
-                Button("Tree, Bottom to Top") { store.tidyUp(mode: .tree, direction: .up) }
+                Button("Tree, Left to Right") { store?.tidyUp(mode: .tree, direction: .right) }
+                Button("Tree, Top to Bottom") { store?.tidyUp(mode: .tree, direction: .down) }
+                Button("Tree, Right to Left") { store?.tidyUp(mode: .tree, direction: .left) }
+                Button("Tree, Bottom to Top") { store?.tidyUp(mode: .tree, direction: .up) }
                 Divider()
-                Button("Mind Map") { store.tidyUp(mode: .mindmap) }
-                Button("Radial") { store.tidyUp(mode: .radial) }
+                Button("Mind Map") { store?.tidyUp(mode: .mindmap) }
+                Button("Radial") { store?.tidyUp(mode: .radial) }
             }
             Divider()
-            Button("Align Left") { store.align(.left) }
-            Button("Align Center") { store.align(.centerX) }
-            Button("Align Right") { store.align(.right) }
-            Button("Align Top") { store.align(.top) }
-            Button("Align Middle") { store.align(.centerY) }
-            Button("Align Bottom") { store.align(.bottom) }
+            Button("Align Left") { store?.align(.left) }
+            Button("Align Center") { store?.align(.centerX) }
+            Button("Align Right") { store?.align(.right) }
+            Button("Align Top") { store?.align(.top) }
+            Button("Align Middle") { store?.align(.centerY) }
+            Button("Align Bottom") { store?.align(.bottom) }
             Divider()
-            Button("Distribute Horizontally") { store.distribute(.horizontal) }
-            Button("Distribute Vertically") { store.distribute(.vertical) }
+            Button("Distribute Horizontally") { store?.distribute(.horizontal) }
+            Button("Distribute Vertically") { store?.distribute(.vertical) }
             Divider()
-            Button("Bring Drawing to Front") { store.setLayer(.front) }
+            Button("Bring Drawing to Front") { store?.setLayer(.front) }
                 .keyboardShortcut(key("bringToFront"))
-            Button("Send Drawing Behind Tabs") { store.setLayer(.back) }
+            Button("Send Drawing Behind Tabs") { store?.setLayer(.back) }
                 .keyboardShortcut(key("sendBehindTabs"))
             Divider()
-            Toggle("Snap to Grid", isOn: Binding(get: { store.snapToGrid }, set: { store.snapToGrid = $0 }))
+            Toggle("Snap to Grid", isOn: Binding(get: { store?.snapToGrid ?? false }, set: { store?.snapToGrid = $0 }))
                 .keyboardShortcut(key("toggleSnapToGrid"))
         }
 
-        CommandGroup(before: .toolbar) {
-            Button("Zoom In") { store.zoomIn() }
-                .keyboardShortcut(key("zoomIn"))
-            Button("Zoom Out") { store.zoomOut() }
-                .keyboardShortcut(key("zoomOut"))
-            Button("Actual Size") { store.resetZoom() }
-                .keyboardShortcut(key("actualSize"))
-            Button("Zoom to Fit") { store.zoomToFitAll() }
-                .keyboardShortcut(key("zoomToFit"))
-            Button("Zoom to Selection") { store.zoomToSelection() }
-                .keyboardShortcut(key("zoomToSelection"))
+        // Window, like Safari: switching tabs and moving them between windows.
+        CommandGroup(after: .windowSize) {
             Divider()
-            Toggle("Show Grid", isOn: Binding(get: { store.showGrid }, set: { store.showGrid = $0 }))
-                .keyboardShortcut(key("toggleGrid"))
-            Toggle("Show Minimap", isOn: Binding(get: { store.showMinimap }, set: { store.showMinimap = $0 }))
-                .keyboardShortcut(key("toggleMinimap"))
-            Divider()
+            Button("Show Previous Tab") { store?.cycleTabs(forward: false) }
+                .keyboardShortcut(key("previousTab"))
+                .disabled(noWindow)
+            Button("Show Next Tab") { store?.cycleTabs(forward: true) }
+                .keyboardShortcut(key("nextTab"))
+                .disabled(noWindow)
+            Button(moveToWindowTitle) { store?.moveToNewWindow() }
+                .keyboardShortcut(key("moveTabToNewWindow"))
+                .disabled(targetTab == nil)
         }
+    }
+
+    private var closeTabTitle: String {
+        (store?.selectedNodeIDs.count ?? 0) > 1 ? "Close Tabs" : "Close Tab"
+    }
+
+    private var moveToWindowTitle: String {
+        (store?.selectedNodeIDs.count ?? 0) > 1 ? "Move Tabs to New Window" : "Move Tab to New Window"
+    }
+
+    private func changePageZoom(_ change: (CGFloat) -> CGFloat) {
+        guard let store, let id = store.targetNodeID else { return }
+        store.setPageZoom(id, change(store.node(id)?.pageZoom ?? 1))
     }
 
     private func confirmReset() {

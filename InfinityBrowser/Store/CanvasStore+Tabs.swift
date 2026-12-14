@@ -84,4 +84,37 @@ extension CanvasStore {
         }
         focusNode(id)
     }
+
+    /// Window ▸ Move Tab to New Window: the selected tabs (or the target tab) and every tab below
+    /// them move to a new window, keeping their places, links and back/forward history.
+    /// Drawings and groups stay where they are.
+    func moveToNewWindow(_ ids: [UUID]? = nil) {
+        let picked = ids ?? (selectedNodeIDs.isEmpty ? [targetNodeID].compactMap(\.self) : selectedNodeIDs)
+        guard !picked.isEmpty, let browser else { return }
+        let moving = tabsToMove(picked)
+        canvas?.saveTabStates(for: moving, synchronously: true)
+        var states: [UUID: Data] = [:]
+        for id in moving { if let data = tabStates.read(id) { states[id] = data } }
+        browser.newWindow(with: documentForMoving(moving, active: picked[0]), tabStates: states)
+        closeNodes(moving, remember: false)
+    }
+
+    /// The tabs and everything below them.
+    func tabsToMove(_ picked: [UUID]) -> Set<UUID> {
+        let index = document.index
+        var moving = Set(picked.filter { node($0) != nil })
+        for id in moving { moving.formUnion(index.descendants(of: id)) }
+        return moving
+    }
+
+    /// A canvas with just these tabs; links to tabs left behind are dropped.
+    func documentForMoving(_ moving: Set<UUID>, active: UUID) -> CanvasDocument {
+        var nodes = document.nodes.filter { moving.contains($0.id) }
+        for i in nodes.indices {
+            if let parent = nodes[i].parentID, !moving.contains(parent) { nodes[i].parentID = nil }
+        }
+        var moved = CanvasDocument(nodes: nodes)
+        moved.activeNodeID = activeNodeID.flatMap { moving.contains($0) ? $0 : nil } ?? active
+        return moved
+    }
 }
