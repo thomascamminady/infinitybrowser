@@ -57,6 +57,8 @@ final class CanvasView: NSView {
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
     private var displayLink: CADisplayLink?
+    /// Whether the current scroll gesture pans the canvas or scrolls a page.
+    private var scrollLatch = ScrollLatch()
     /// When the pending check that ends overdue animations runs (see `completeExpiredAnimations`).
     private var animationWatchdog: CFTimeInterval = 0
     private var cameraAnimation: (from: Camera, to: Camera, start: CFTimeInterval, duration: CFTimeInterval)?
@@ -799,13 +801,15 @@ final class CanvasView: NSView {
         }
         let clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
             guard let self else { return event }
-            MainActor.assumeIsolated {
+            let consumed = MainActor.assumeIsolated {
+                if self.handleBackForwardButton(event) { return true }
                 // The button can't go down twice: a drag still under way lost its mouse-up. End it
                 // before this click is routed, or the canvas would take it (and every click after).
                 if event.type == .leftMouseDown, event.window === self.window { self.endStaleInteraction() }
                 self.noteClick(event)
+                return false
             }
-            return event
+            return consumed ? nil : event
         }
         monitors = [gestureMonitor, clickMonitor].compactMap { $0 }
         // Keep tab history fresh whenever the user switches away.
@@ -871,14 +875,38 @@ final class CanvasView: NSView {
                 store.camera = camera
                 return true
             }
-            if isSpaceHeld || tabsAreObjects || store.tool.isDrawing || store.tool == .hand {
-                panWithScroll(event)
-                return true
-            }
-            return false
+            let target = scrollLatch.target(at: event.timestamp,
+                                            beginsGesture: event.phase.contains(.began) || event.phase.contains(.mayBegin),
+                                            hasPhases: !event.phase.isEmpty || !event.momentumPhase.isEmpty) { scrollTarget(at: point) }
+            guard target == .canvas else { return false }
+            panWithScroll(event)
+            return true
         default:
             return false
         }
+    }
+
+    /// Where a scroll gesture starting at `point` goes: the page under it if that page can be
+    /// scrolled (`camera.pageScrolling`), otherwise the canvas pans.
+    func scrollTarget(at point: CGPoint) -> ScrollLatch.Target {
+        if isSpaceHeld || tabsAreObjects || store.tool.isDrawing || store.tool == .hand { return .canvas }
+        guard let superview else { return .canvas }
+        let hit = hitTest(convert(point, to: superview))
+        guard let view = nodeView(containing: hit), !(hit?.isDescendant(of: view.header) ?? false) else { return .canvas }
+        switch config.camera.pageScrolling {
+        case .any: return .page
+        case .selected: return store.selection == [view.nodeID] ? .page : .canvas
+        }
+    }
+
+    /// The mouse's back and forward buttons go back and forward in the tab under the pointer, or
+    /// the current one, across pages and tabs like ⌘[ and ⌘].
+    private func handleBackForwardButton(_ event: NSEvent) -> Bool {
+        guard event.type == .otherMouseDown, event.buttonNumber == 3 || event.buttonNumber == 4,
+              let point = locationIfInside(event), let superview else { return false }
+        let tab = store.isInFocusMode ? nil : nodeView(containing: hitTest(convert(point, to: superview)))?.nodeID
+        if event.buttonNumber == 3 { store.goBack(from: tab) } else { store.goForward(from: tab) }
+        return true
     }
 
     override func scrollWheel(with event: NSEvent) {

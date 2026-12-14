@@ -466,7 +466,7 @@ struct TabSwitcher: View {
                                 HStack(spacing: 10) {
                                     let relation = family.relation[node.id]
                                     Image(systemName: relation.map(Self.symbol) ?? (node.parentID == nil ? "square.on.square" : "arrow.turn.down.right"))
-                                        .foregroundStyle(relation == nil ? Color.secondary : Color.accentColor)
+                                        .foregroundStyle(relation == nil || relation == .recent ? Color.secondary : Color.accentColor)
                                         .frame(width: 18)
                                     VStack(alignment: .leading, spacing: 1) {
                                         HStack(spacing: 6) {
@@ -523,33 +523,54 @@ struct TabSwitcher: View {
         .onDisappear { store.switcherTypeAhead = "" }
     }
 
-    /// Before anything is typed, the current tab's parent, children and siblings come first, so
-    /// ⌘K ↓ Return goes to a relative.
-    private func familyFirst() -> (results: [(node: BrowserNode, match: TabSearch.Match)], relation: [UUID: CanvasStore.Relation]) {
-        let all = store.searchTabs(query)
-        guard query.trimmingCharacters(in: .whitespaces).isEmpty else { return (Array(all.prefix(12)), [:]) }
-        let current = store.focusModeTabID ?? store.targetNodeID
-        let relatives = store.relatives(of: current)
-        let relation = Dictionary(relatives.map { ($0.id, $0.relation) }, uniquingKeysWith: { a, _ in a })
-        let byID = Dictionary(all.map { ($0.node.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let first = relatives.compactMap { byID[$0.id] }
-        let rest = all.filter { relation[$0.node.id] == nil && $0.node.id != current }
-        return (Array((first + rest).prefix(12)), relation)
+    /// How a tab listed before anything is typed relates to the current one.
+    enum Relation: Equatable {
+        case recent
+        case family(CanvasStore.Relation)
     }
 
-    static func symbol(_ relation: CanvasStore.Relation) -> String {
+    /// Before anything is typed: the tab you were just on (so ⌘K Return goes back to it), the
+    /// current tab's parent, children and siblings, then the other tabs you were on recently.
+    private func familyFirst() -> (results: [(node: BrowserNode, match: TabSearch.Match)], relation: [UUID: Relation]) {
+        let all = store.searchTabs(query)
+        guard query.trimmingCharacters(in: .whitespaces).isEmpty else { return (Array(all.prefix(12)), [:]) }
+        let order = Self.emptyQueryOrder(recent: store.recentTabs, relatives: store.relatives(of: store.currentTab))
+        let byID = Dictionary(all.map { ($0.node.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let first = order.compactMap { byID[$0.id] }
+        let listed = Set(order.map(\.id))
+        let rest = all.filter { !listed.contains($0.node.id) && $0.node.id != store.currentTab }
+        return (Array((first + rest).prefix(12)), Dictionary(order.map { ($0.id, $0.relation) }, uniquingKeysWith: { a, _ in a }))
+    }
+
+    /// The tabs listed first, in order: the last tab you were on, the family, up to four more recent
+    /// tabs. A recent tab that is also a relative is named as the relative.
+    static func emptyQueryOrder(recent: [UUID], relatives: [(id: UUID, relation: CanvasStore.Relation)]) -> [(id: UUID, relation: Relation)] {
+        let family = Dictionary(relatives.map { ($0.id, $0.relation) }, uniquingKeysWith: { a, _ in a })
+        func tagged(_ id: UUID) -> (id: UUID, relation: Relation) { (id, family[id].map(Relation.family) ?? .recent) }
+        var order: [(id: UUID, relation: Relation)] = []
+        var listed: Set<UUID> = []
+        func add(_ id: UUID) { if listed.insert(id).inserted { order.append(tagged(id)) } }
+        recent.first.map(add)
+        relatives.forEach { add($0.id) }
+        recent.dropFirst().prefix(4).forEach(add)
+        return order
+    }
+
+    static func symbol(_ relation: Relation) -> String {
         switch relation {
-        case .parent: "arrow.up.left"
-        case .child: "arrow.down.right"
-        case .sibling: "arrow.left.arrow.right"
+        case .recent: "clock.arrow.circlepath"
+        case .family(.parent): "arrow.up.left"
+        case .family(.child): "arrow.down.right"
+        case .family(.sibling): "arrow.left.arrow.right"
         }
     }
 
-    static func name(_ relation: CanvasStore.Relation) -> String {
+    static func name(_ relation: Relation) -> String {
         switch relation {
-        case .parent: "Parent"
-        case .child: "Child"
-        case .sibling: "Sibling"
+        case .recent: "Recent"
+        case .family(.parent): "Parent"
+        case .family(.child): "Child"
+        case .family(.sibling): "Sibling"
         }
     }
 

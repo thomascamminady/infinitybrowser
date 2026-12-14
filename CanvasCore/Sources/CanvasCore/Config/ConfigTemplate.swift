@@ -103,6 +103,7 @@ public enum ConfigTemplate {
         "camera.pinchSensitivity": "",
         "camera.scrollZoomSensitivity": "⌘-scroll zoom speed",
         "camera.panCanvasBelowZoom": "below this zoom, scrolling over a page pans the canvas instead",
+        "camera.pageScrolling": #"pages that scrolling reaches on the canvas: "selected" (click a page to scroll it; elsewhere scrolling pans) | "any""#,
         "camera.flyDuration": "seconds for camera moves (0 = jump)",
         "camera.focusPadding": "margin around a focused tab, in screen points",
         "camera.focusMaxZoom": "focusing a tab never zooms in further than this",

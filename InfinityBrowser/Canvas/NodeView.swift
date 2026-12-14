@@ -321,13 +321,26 @@ final class NodeView: NSView {
         MainActor.assumeIsolated { self.refreshFromWebView() }
     }
 
-    private func refreshFromWebView() {
+    func refreshFromWebView() {
         let url = webView.url.map { $0.absoluteString == "about:blank" ? "" : $0.absoluteString } ?? ""
         header.update(url: url, canGoBack: webView.canGoBack, canGoForward: webView.canGoForward,
                       isLoading: webView.isLoading, progress: webView.estimatedProgress)
+        refreshBackForward()
         let title = webView.title ?? ""
         canvas?.store.updateNodeMetadata(nodeID, url: webView.url == nil ? nil : url,
                                          title: url.isEmpty && title.isEmpty ? "New Tab" : title)
+    }
+
+    /// ‹ and ›: at the page's first page, ‹ goes back to the tab you came from (and says which); at
+    /// its last, › to the tab you went back from.
+    func refreshBackForward() {
+        let store = canvas?.store
+        let backTab = webView.canGoBack ? nil : store?.tabBefore(nodeID)
+        let forwardTab = webView.canGoForward ? nil : store?.tabAfter(nodeID)
+        header.backButton.isEnabled = webView.canGoBack || backTab != nil
+        header.forwardButton.isEnabled = webView.canGoForward || forwardTab != nil
+        header.backButton.toolTip = backTab.flatMap { store?.node($0)?.displayName }.map { "Back to \($0)" } ?? "Back"
+        header.forwardButton.toolTip = forwardTab.flatMap { store?.node($0)?.displayName }.map { "Forward to \($0)" } ?? "Forward"
     }
 
     /// Hands the page's visible text to the store, for Find Tab. Runs in an isolated world, so the

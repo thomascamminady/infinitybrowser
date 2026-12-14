@@ -60,8 +60,16 @@ final class CanvasStore {
     var viewSize: CGSize = .zero
     /// The tab the user last interacted with; target of navigation commands.
     var activeNodeID: UUID? {
-        didSet { if activeNodeID != oldValue { canvas?.setNeedsRedraw() } }
+        didSet {
+            guard activeNodeID != oldValue else { return }
+            canvas?.setNeedsRedraw()
+            if let id = activeNodeID { tabTrail.visit(id) }
+            // Their ‹ and › buttons may now lead to another tab.
+            for id in [oldValue, activeNodeID].compactMap(\.self) { canvas?.nodeViews[id]?.refreshBackForward() }
+        }
     }
+    /// The tabs you went to, for Back and Forward across tabs (see CanvasStore+BackForward).
+    @ObservationIgnored var tabTrail = TabTrail()
     /// The tab filling the window in focus mode (see CanvasStore+Focus), or nil on the canvas.
     internal(set) var focusModeTabID: UUID?
     /// A child just opened in the background while in focus mode, briefly highlighted in the tree bar.

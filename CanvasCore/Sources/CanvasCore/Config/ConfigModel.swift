@@ -134,6 +134,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         public var scrollZoomSensitivity: CGFloat = 1
         /// Below this zoom, scrolling over a page pans the canvas instead of the page.
         public var panCanvasBelowZoom: CGFloat = 0.42
+        /// Which pages scrolling reaches on the canvas; everywhere else it pans.
+        public var pageScrolling: PageScrolling = .selected
         public var flyDuration: Double = 0.38
         public var focusPadding: CGFloat = 36
         public var focusMaxZoom: CGFloat = 1
@@ -342,6 +344,10 @@ public enum ChildSize: String, Codable, CaseIterable, Sendable { case parent, `d
 public enum MinimapVisibility: String, Codable, CaseIterable, Sendable { case always, auto, never }
 public enum Corner: String, Codable, CaseIterable, Sendable { case topLeft, topRight, bottomLeft, bottomRight }
 public enum ReduceMotion: String, Codable, CaseIterable, Sendable { case system, on, off }
+
+/// On the canvas, which page a scroll over it scrolls: only the selected tab's (click a page to
+/// scroll it, and scroll anywhere else to pan), or any page under the pointer.
+public enum PageScrolling: String, Codable, CaseIterable, Sendable { case selected, any }
 
 /// A color that differs between light and dark mode. Accepts `"#RRGGBB[AA]"` or `{ "light": …, "dark": … }`.
 public struct ThemedColor: Codable, Equatable, Sendable {

@@ -60,7 +60,7 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
   the new tab fills the window. Pinch in (or ⇧⌘\\ again) to go back to the canvas.
 - **Get around the tree.** ⌥⌘↑ goes to a tab's parent, ⌥⌘↓ to its child, ⌥⌘← / ⌥⌘→ to its
   siblings, on the canvas and in focus mode. Right-click a tab ▸ **Go To** lists its parent,
-  children and siblings, and ⌘K lists them first before you type.
+  children and siblings, and before you type, ⌘K lists them right after the tab you were just on.
 - **Canvases are groups of tabs.** A window holds several canvases, each with its own tabs,
   drawings and groups. File ▸ **New Canvas** (⌘N) adds one, and the **canvas bar** appears in the
   title bar beside the traffic lights, one tab per canvas, like a browser's tab bar one level up.
@@ -90,6 +90,14 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
   a title bar does (fill the screen, or minimize, as set in System Settings ▸ Desktop & Dock).
 - **Infinite canvas.** Pan with two-finger scroll, space-drag or the hand tool; pinch or ⌘-scroll to
   zoom from 4% to 400%. Pages are live `WKWebView`s that keep their layout at every zoom level.
+  Scrolling pans wherever you start it, over pages too, except over the selected tab: click a page
+  to scroll it. A pan keeps panning when a page slides under the pointer, and a page you're
+  scrolling keeps scrolling (`camera.pageScrolling: "any"` lets every page under the pointer scroll).
+- **Back goes back to where you were.** ⌘[ (or the mouse's back button, or a tab's ‹) goes back a
+  page, and at a tab's first page, back to the tab you were on before: the one you opened it from,
+  or the one you jumped from with ⌘K, a tree or the arrows. ⌘] comes forward again. Hover ‹ to see
+  which tab it goes to. ⌘K lists the tab you were just on first, so ⌘K Return switches back and
+  forth.
 - **Labels, colors and groups.** Give a tab a short label (⌥⌘N) and a color; a root tab's color
   colors its whole tree. Select tabs and drawings and press ⌘G to put them in a named, tinted
   **group**; groups nest, move as one, and new tabs opened from a grouped tab join its group.

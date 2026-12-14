@@ -226,8 +226,8 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
 
     // MARK: Actions
 
-    @objc private func goBack() { nodeView?.webView.goBack() }
-    @objc private func goForward() { nodeView?.webView.goForward() }
+    @objc private func goBack() { if let nodeView { nodeView.canvas?.store.goBack(from: nodeView.nodeID) } }
+    @objc private func goForward() { if let nodeView { nodeView.canvas?.store.goForward(from: nodeView.nodeID) } }
     @objc private func reloadOrStop() {
         guard let webView = nodeView?.webView else { return }
         if webView.isLoading { webView.stopLoading() } else { webView.reload() }

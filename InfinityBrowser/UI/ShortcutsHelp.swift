@@ -35,6 +35,8 @@ struct ShortcutsHelp: View {
                 ("Go to previous · next sibling", "\(menu("goToPreviousSibling")) · \(menu("goToNextSibling"))"),
                 ("Walk the tree on the canvas", "\(canvas("navigateLeft")) \(canvas("navigateRight")) \(canvas("navigateUp")) \(canvas("navigateDown"))"),
                 ("Back · Forward · Reload page", "\(menu("back")) · \(menu("forward")) · \(menu("reload"))"),
+                ("…at a tab's first page: back to the tab you came from", "\(menu("back")) · mouse back button"),
+                ("Back to the tab you were just on", "\(menu("findTab")) Return"),
                 ("Search tabs (titles, addresses, page text)", menu("findTab")),
                 ("Find in page · next · previous", "\(menu("findInPage")) · \(menu("findNext")) · \(menu("findPrevious"))"),
                 ("Collapse children", menu("toggleChildren")),
@@ -44,6 +46,7 @@ struct ShortcutsHelp: View {
             ]),
             ("Canvas", [
                 ("Pan", "Scroll · Space-drag · \(tool(.hand))"),
+                ("Scroll a page (instead of panning)", "click it first"),
                 ("Zoom", "Pinch · ⌘-scroll · \(menu("zoomIn")) / \(menu("zoomOut"))"),
                 ("Zoom to fit · selection", "\(canvas("zoomToFit")) · \(canvas("zoomToSelection"))"),
                 ("Actual size", menu("actualSize")),

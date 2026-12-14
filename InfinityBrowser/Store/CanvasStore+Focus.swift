@@ -205,7 +205,7 @@ extension CanvasStore {
         return fittingCamera(union, padding: max(70, min(viewSize.width, viewSize.height) * 0.1), maxZoom: 0.9)
     }
 
-    private func expandAncestors(of id: UUID) {
+    func expandAncestors(of id: UUID) {
         let collapsed = document.ancestors(of: id).filter { node($0)?.isCollapsed == true }
         guard !collapsed.isEmpty else { return }
         perform("Expand") { doc in

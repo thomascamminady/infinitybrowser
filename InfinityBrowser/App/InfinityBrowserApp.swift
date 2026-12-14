@@ -312,12 +312,13 @@ struct AppCommands: Commands {
         }
 
         CommandMenu("History") {
-            Button("Back") { webView?.goBack() }
+            // A page's history first, then the tabs you came from (see CanvasStore+BackForward).
+            Button("Back") { store?.goBack() }
                 .keyboardShortcut(key("back"))
-                .disabled(targetTab == nil)
-            Button("Forward") { webView?.goForward() }
+                .disabled(store?.currentTab == nil)
+            Button("Forward") { store?.goForward() }
                 .keyboardShortcut(key("forward"))
-                .disabled(targetTab == nil)
+                .disabled(store?.currentTab == nil)
             Divider()
             Button("Reopen Last Closed Tab") { store?.reopenClosedTab() }
                 .keyboardShortcut(key("reopenClosedTab"))
