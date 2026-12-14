@@ -25,6 +25,17 @@ func measure(_ name: String, tabs: Int, iterations: Int = 15, _ body: () -> Void
                   p95Ms: samples[min(samples.count - 1, Int(Double(samples.count) * 0.95))])
 }
 
+// `--demo <folder>` writes the canvas used for the README screenshots instead of benchmarking.
+if let flag = CommandLine.arguments.firstIndex(of: "--demo"), flag + 1 < CommandLine.arguments.count {
+    let folder = URL(fileURLWithPath: CommandLine.arguments[flag + 1], isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    try encoder.encode(SyntheticCanvas.demo()).write(to: folder.appendingPathComponent("canvas.json"))
+    print("Wrote \(folder.appendingPathComponent("canvas.json").path)")
+    exit(0)
+}
+
 var results: [Result] = []
 for count in [100, 1000, 5000] {
     let doc = SyntheticCanvas.make(count: count, trees: max(count / 50, 2), drawings: count / 4)

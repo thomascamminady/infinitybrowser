@@ -488,6 +488,20 @@ final class CanvasView: NSView {
     }
 
     /// Group regions: a soft tint and a border, outermost first. Titles are drawn by the overlay.
+    /// A group's rectangle on screen. Tab titles float above their tabs at a fixed screen size,
+    /// so when zoomed out the padding alone can't clear them: the top grows to keep the titles
+    /// (and the group's own title pill above them) from overlapping.
+    func groupScreenRect(_ world: CGRect, camera: Camera? = nil) -> CGRect {
+        let camera = camera ?? store.camera
+        var screen = camera.toScreen(world)
+        let clearance = OverlayView.labelHeight + 10 - config.groups.padding * camera.zoom
+        if clearance > 0 {
+            screen.origin.y -= clearance
+            screen.size.height += clearance
+        }
+        return screen
+    }
+
     private func drawGroups(_ ctx: CGContext, camera: Camera, in rect: CGRect) {
         let layout = store.groupLayout
         guard !layout.ordered.isEmpty else { return }
@@ -496,7 +510,7 @@ final class CanvasView: NSView {
         ctx.setLineWidth(settings.borderWidth)
         for id in layout.ordered {
             guard let world = layout.rects[id], let group = layout.groups[id] else { continue }
-            let screen = camera.toScreen(world)
+            let screen = groupScreenRect(world, camera: camera)
             guard screen.insetBy(dx: -settings.borderWidth, dy: -settings.borderWidth).intersects(rect) else { continue }
             let color = Theme.swatch(group.color)
             let radius = min(settings.cornerRadius * camera.zoom, screen.width / 2, screen.height / 2)

@@ -549,3 +549,25 @@ func makeStore(config: String? = nil) -> CanvasStore {
         #expect(store.addressSuggestions(for: "b.e", editing: nil).completion == "b.example")
     }
 }
+
+@MainActor
+@Suite struct GroupPillTests {
+    /// Zoomed out, a group's padding shrinks on screen; its rectangle grows upward so the title pill
+    /// never covers the titles of the tabs inside.
+    @Test func thePillGetsRoomAboveTheTabsWhenZoomedOut() {
+        let store = makeStore(config: #"{ "groups": { "padding": 56 } }"#)
+        let canvas = CanvasView(store: store)
+        let world = CGRect(x: 100, y: 200, width: 1000, height: 600)
+
+        let near = Camera(origin: .zero, zoom: 1)
+        #expect(canvas.groupScreenRect(world, camera: near) == near.toScreen(world))
+
+        let far = Camera(origin: .zero, zoom: 0.2)
+        let plain = far.toScreen(world)
+        let grown = canvas.groupScreenRect(world, camera: far)
+        #expect(grown.maxY == plain.maxY)
+        #expect(grown.minX == plain.minX && grown.width == plain.width)
+        let room = (plain.minY - grown.minY) + 56 * 0.2
+        #expect(abs(room - (OverlayView.labelHeight + 10)) < 0.001)
+    }
+}

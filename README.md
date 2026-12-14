@@ -7,10 +7,35 @@ A native macOS browser where every tab is a node in a tree, laid out on an infin
 with Excalidraw-style drawing, groups and notes right next to your pages.
 </p>
 
+<p align="center">
+<img src="docs/images/canvas.png" alt="The canvas zoomed out: a tree of Wikipedia tabs joined by edges, a green group around two of them, a handwritten note with an arrow, a circled note, and the minimap in the corner">
+</p>
+
 > **Credit where it's due:** this project is a homage to and was directly inspired by
 > **[Canvas browser](https://canvasbrowser.io)** (*"Your canvas, your internet"*) by
 > [@joaodmj](https://x.com/joaodmj). If you like the idea, go join their waitlist.
 > Infinity Browser is an independent, open-source re-imagining and is not affiliated with Canvas browser.
+
+---
+
+## See it
+
+<p align="center">
+<img src="docs/images/demo.gif" width="800" alt="Opening a child tab from Binary search tree: the address bar completes to the Heap article, the page loads next to its parent, and Zoom to Fit shows the whole tree">
+</p>
+
+<p align="center"><em>Open a child tab, let the address bar finish the address, and the tree grows.</em></p>
+
+<table>
+<tr>
+<td width="62%"><img src="docs/images/focus-mode.png" alt="Focus mode: the Spanning tree article fills the window, with its parents and children in the title bar"></td>
+<td width="38%"><img src="docs/images/find-tab.png" alt="Find Tab searching for greedy: Kruskal's and Prim's algorithm tabs, with the matching text shown under each"></td>
+</tr>
+<tr>
+<td align="center"><em>Focus mode: one page fills the window; the title bar shows where it sits in the tree.</em></td>
+<td align="center"><em>⌘K searches the text of every page, not just titles.</em></td>
+</tr>
+</table>
 
 ---
 
@@ -141,6 +166,15 @@ make icon       # re-render the ∞ app icon
 The project file is generated from `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 (`make project`). CI runs both test suites on every push; every push to `main` also builds the app
 (downloadable from the workflow run), and pushing a `v*` tag publishes a GitHub release with a zipped app.
+
+The pictures above show a demo canvas you can make yourself. The app is sandboxed, so put it inside
+the app's container and point the app at it:
+
+```bash
+DEMO=~/Library/Containers/io.github.thomascamminady.InfinityBrowser/Data/tmp/demo
+swift run --package-path CanvasCore CanvasBench --demo "$DEMO"
+INFINITYBROWSER_DATA_DIR="$DEMO" build/DerivedData/Build/Products/Debug/InfinityBrowser.app/Contents/MacOS/InfinityBrowser
+```
 
 ### Performance
 

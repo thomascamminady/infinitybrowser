@@ -56,7 +56,7 @@ final class OverlayView: NSView {
         let size = groupFontSize
         for id in layout.ordered {
             guard let world = layout.rects[id], let group = layout.groups[id] else { continue }
-            let screen = camera.toScreen(world)
+            let screen = canvas.groupScreenRect(world, camera: camera)
             let pill = groupTitleRect(for: screen, title: group.title)
             guard pill.intersects(dirtyRect), screen.width > 30 else { continue }
             let color = Theme.swatch(group.color)
@@ -288,7 +288,7 @@ final class OverlayView: NSView {
                 ctx.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
                 ctx.strokePath()
             } else if let world = store.groupLayout.rects[id] {
-                let rect = camera.toScreen(world)
+                let rect = canvas.groupScreenRect(world, camera: camera)
                 all.append(rect)
                 let r = min(canvas.config.groups.cornerRadius * camera.zoom, rect.width / 2, rect.height / 2)
                 ctx.setLineWidth(2)

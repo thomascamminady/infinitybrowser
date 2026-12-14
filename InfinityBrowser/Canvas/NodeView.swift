@@ -198,18 +198,7 @@ final class NodeView: NSView {
         wantsSnapshot = on
         snapshotRequest += 1
         if on {
-            guard hasStartedLoading, webView.url != nil else { return }
-            let request = snapshotRequest
-            let configuration = WKSnapshotConfiguration()
-            // Shown at under `snapshotBelowZoom` of full size, so a small image is plenty.
-            configuration.snapshotWidth = NSNumber(value: Double(max(160, min(480, webView.bounds.width * max(config.tabs.snapshotBelowZoom, 0.1) * 1.2))))
-            configuration.afterScreenUpdates = false
-            webView.takeSnapshot(with: configuration) { [weak self] image, _ in
-                MainActor.assumeIsolated {
-                    guard let self, self.wantsSnapshot, request == self.snapshotRequest, let image else { return }
-                    self.showSnapshot(image)
-                }
-            }
+            takeSnapshot(afterScreenUpdates: false)
         } else {
             // A hibernating tab has nothing live to show; its snapshot stays until it wakes.
             guard !isHibernating else { return }
@@ -217,6 +206,24 @@ final class NodeView: NSView {
             snapshotView = nil
             webView.isHidden = false
             isShowingSnapshot = false
+        }
+    }
+
+    /// Replaces the live page with a still image while zoomed out. A page that first loads while
+    /// zoomed out has never been drawn on screen, so it is snapshotted once it has loaded.
+    private func takeSnapshot(afterScreenUpdates: Bool) {
+        guard wantsSnapshot, hasStartedLoading, webView.url != nil else { return }
+        snapshotRequest += 1
+        let request = snapshotRequest
+        let configuration = WKSnapshotConfiguration()
+        // Shown at under `snapshotBelowZoom` of full size, so a small image is plenty.
+        configuration.snapshotWidth = NSNumber(value: Double(max(160, min(480, webView.bounds.width * max(config.tabs.snapshotBelowZoom, 0.1) * 1.2))))
+        configuration.afterScreenUpdates = afterScreenUpdates
+        webView.takeSnapshot(with: configuration) { [weak self] image, _ in
+            MainActor.assumeIsolated {
+                guard let self, self.wantsSnapshot, request == self.snapshotRequest, let image else { return }
+                self.showSnapshot(image)
+            }
         }
     }
 
@@ -391,9 +398,11 @@ extension NodeView: WKNavigationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self, weak webView] in
             guard let self, let webView, self.webView === webView, !webView.isLoading else { return }
             self.capturePageText()
+            self.takeSnapshot(afterScreenUpdates: true)
             if let url = webView.url?.absoluteString { self.canvas?.store.recordVisit(url: url, title: webView.title ?? "", countVisit: false) }
         }
         canvas?.store.pageDidFinishLoading(nodeID)
+        takeSnapshot(afterScreenUpdates: true)
         // A woken tab keeps showing its old snapshot until the page is back.
         if !wantsSnapshot, snapshotView != nil {
             snapshotView?.removeFromSuperview()

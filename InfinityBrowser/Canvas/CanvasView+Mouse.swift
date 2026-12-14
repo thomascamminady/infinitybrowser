@@ -74,7 +74,7 @@ extension CanvasView {
         let layout = store.groupLayout
         for id in layout.ordered.reversed() {
             guard let world = layout.rects[id], let group = layout.groups[id] else { continue }
-            let screen = store.camera.toScreen(world)
+            let screen = groupScreenRect(world)
             guard screen.width > 30 else { continue }
             if overlay.groupTitleRect(for: screen, title: group.title).insetBy(dx: -2, dy: -2).contains(screenPoint) { return id }
         }
