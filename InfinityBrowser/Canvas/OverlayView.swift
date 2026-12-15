@@ -224,7 +224,10 @@ final class OverlayView: NSView {
             // With a label, the chip itself carries the color.
             let dotSize: CGFloat = dotColor == nil || tag != nil ? 0 : 8
             let tagWidth = tag.map { min($0.width + 12, label.width * 0.6) } ?? 0
-            let leading = (icon == nil ? 0 : iconSize + 5) + (dotSize > 0 ? dotSize + 6 : 0) + (tag == nil ? 0 : tagWidth + 6)
+            // Opened in the background and not looked at yet: a blue dot first, as in Mail.
+            let unreadSize: CGFloat = node.isUnread ? (size * 0.62).rounded() : 0
+            let leading = (unreadSize > 0 ? unreadSize + 5 : 0) + (icon == nil ? 0 : iconSize + 5) + (dotSize > 0 ? dotSize + 6 : 0)
+                + (tag == nil ? 0 : tagWidth + 6)
             let textWidth = max(0, min(entry.width, label.width - leading))
 
             // A pill behind the label keeps it legible where it overlaps another tab.
@@ -233,6 +236,11 @@ final class OverlayView: NSView {
             NSBezierPath(roundedRect: pill, xRadius: 6, yRadius: 6).fill()
 
             var x = label.minX
+            if unreadSize > 0 {
+                Theme.accent.setFill()
+                NSBezierPath(ovalIn: CGRect(x: x, y: label.midY - unreadSize / 2, width: unreadSize, height: unreadSize)).fill()
+                x += unreadSize + 5
+            }
             if let dotColor, dotSize > 0 {
                 dotColor.setFill()
                 NSBezierPath(ovalIn: CGRect(x: x, y: label.midY - dotSize / 2, width: dotSize, height: dotSize)).fill()

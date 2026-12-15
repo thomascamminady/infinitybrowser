@@ -365,6 +365,13 @@ struct AppCommands: Commands {
                 .keyboardShortcut(key("goToNextTree"))
                 .disabled(store?.document.nodes.isEmpty ?? true)
             Divider()
+            Button("Go to Next Unread Tab") { store?.goToNextUnread() }
+                .keyboardShortcut(key("goToNextUnread"))
+                .disabled(!(store?.hasUnread ?? false))
+            Button("Mark as Unread") { store?.markAsUnread() }
+                .keyboardShortcut(key("markAsUnread"))
+                .disabled(!(store?.canMarkUnread ?? false))
+            Divider()
             Button("Zoom to Tab") { if let id = targetTab { store?.focusNode(id) } }
                 .keyboardShortcut(key("focusTab"))
                 .disabled(targetTab == nil)

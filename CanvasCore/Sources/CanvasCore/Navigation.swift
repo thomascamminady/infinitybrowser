@@ -105,3 +105,45 @@ public struct ScrollLatch: Sendable {
         return target ?? .canvas
     }
 }
+
+// MARK: - Unread tabs
+
+extension CanvasDocument {
+    /// Every tab in the order you'd read them: tree by tree in the order they were started, each
+    /// tree from its first tab down, a tab's children (in the order they were opened) right after it.
+    public var readingOrder: [UUID] {
+        let index = self.index
+        var order: [UUID] = []
+        var seen: Set<UUID> = []
+        for root in rootsInOrder {
+            var stack = [root.id]
+            while let id = stack.popLast() {
+                guard seen.insert(id).inserted else { continue }
+                order.append(id)
+                stack.append(contentsOf: index.children(of: id).map(\.id).reversed())
+            }
+        }
+        return order
+    }
+
+    /// Undo brings back the canvas as it was, but not what you have read since: every tab keeps
+    /// the read state it has in `current`.
+    public mutating func keepReadState(of current: CanvasDocument) {
+        let now = Dictionary(current.nodes.map { ($0.id, $0.isUnread) }, uniquingKeysWith: { a, _ in a })
+        for i in nodes.indices { if let unread = now[nodes[i].id] { nodes[i].isUnread = unread } }
+    }
+
+    /// The unread tab to go to next from `current`: the first after it in reading order (so the
+    /// pages opened from it come first), wrapping around; without a current tab, the first one.
+    public func nextUnread(after current: UUID?) -> UUID? {
+        let unread = Set(nodes.lazy.filter(\.isUnread).map(\.id))
+        guard !unread.isEmpty else { return nil }
+        let order = readingOrder
+        let start = current.flatMap { order.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
+        for offset in 0..<order.count {
+            let id = order[(start + offset) % order.count]
+            if id != current, unread.contains(id) { return id }
+        }
+        return nil
+    }
+}

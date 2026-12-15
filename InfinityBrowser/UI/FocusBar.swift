@@ -142,6 +142,7 @@ struct FocusBar: View {
             if !isCurrent { store.switchFocusMode(to: node.id) }
         } label: {
             HStack(spacing: 5) {
+                if node.isUnread { UnreadDot() }
                 // Inside a tree only its first tab carries the tree's color; a tab colored on its own keeps its dot.
                 if let color = dot ?? node.color.map({ treeColor($0) }) {
                     Circle().fill(color).frame(width: 7, height: 7)
@@ -167,7 +168,7 @@ struct FocusBar: View {
         }
         .help(node.url)
         .id(Self.chipID(node.id))
-        .accessibilityLabel(isCurrent ? "\(node.displayName), current tab" : node.displayName)
+        .accessibilityLabel(isCurrent ? "\(node.displayName), current tab" : node.isUnread ? "\(node.displayName), unread" : node.displayName)
         .transition(.scale(scale: 0.6).combined(with: .opacity))
     }
 
@@ -196,6 +197,7 @@ struct TreeChip: View {
                 if tree.tabCount > 1 {
                     Text("\(tree.tabCount)").foregroundStyle(.tertiary).monospacedDigit()
                 }
+                if tree.unreadCount > 0 { UnreadCount(count: tree.unreadCount) }
             }
             .font(.system(size: 12, weight: isCurrent ? .semibold : .regular))
             .foregroundStyle(isCurrent ? .primary : .secondary)
@@ -216,17 +218,49 @@ struct TreeChip: View {
         .contextMenu {
             Button("Show Tree") { store.showTree(tree.id) }
             Button("Zoom to Tree") { store.zoomToTree(tree.id) }
+            Button("Mark All as Read") { store.markTreeRead(tree.id) }
+                .disabled(tree.unreadCount == 0)
             MoveToCanvasMenu(store: store, title: "Move Tree to Canvas", tab: tree.id)
             Divider()
             Button(tree.tabCount == 1 ? "Close Tab" : "Close Tree (\(tree.tabCount) Tabs)") {
                 store.closeNodes([tree.id], includingDescendants: true)
             }
         }
-        .help(tree.tabCount == 1 ? "\(tree.name) — drag onto a canvas tab to move it"
-            : "\(tree.name) — \(tree.tabCount) tabs. Drag onto a canvas tab to move the tree.")
-        .accessibilityLabel(isCurrent ? "\(tree.name), current tree with \(tree.tabCount) tabs" : "\(tree.name), tree with \(tree.tabCount) tabs")
+        .help(help)
+        .accessibilityLabel((isCurrent ? "\(tree.name), current tree with \(tree.tabCount) tabs" : "\(tree.name), tree with \(tree.tabCount) tabs")
+            + (tree.unreadCount > 0 ? ", \(tree.unreadCount) unread" : ""))
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
         .transition(.scale(scale: 0.8).combined(with: .opacity))
+    }
+}
+
+extension TreeChip {
+    private var help: String {
+        let unread = tree.unreadCount == 0 ? "" : tree.unreadCount == 1 ? ", 1 unread" : ", \(tree.unreadCount) unread"
+        return tree.tabCount == 1 ? "\(tree.name)\(unread) — drag onto a canvas tab to move it"
+            : "\(tree.name) — \(tree.tabCount) tabs\(unread). Drag onto a canvas tab to move the tree."
+    }
+}
+
+/// A tab opened in the background and not looked at yet, as in Mail.
+struct UnreadDot: View {
+    var body: some View {
+        Circle().fill(Color.accentColor).frame(width: 7, height: 7).accessibilityHidden(true)
+    }
+}
+
+/// How many tabs of a tree are unread.
+struct UnreadCount: View {
+    let count: Int
+
+    var body: some View {
+        Text("\(count)")
+            .font(.system(size: 10, weight: .bold).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 5)
+            .frame(minWidth: 16, minHeight: 15)
+            .background(Capsule().fill(Color.accentColor))
+            .accessibilityHidden(true)
     }
 }
 

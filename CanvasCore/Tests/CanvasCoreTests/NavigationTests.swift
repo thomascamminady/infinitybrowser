@@ -111,3 +111,68 @@ import Testing
         #expect(latch.target(at: 1.5, beginsGesture: false, hasPhases: false) { .canvas } == .canvas)
     }
 }
+
+/// Tabs opened in the background stay unread until you go to them; Next Unread reads them in order.
+@Suite struct UnreadTests {
+    private let frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+
+    @Test func anUnreadTabIsSavedAsUnreadAndAReadOneSaysNothing() throws {
+        let doc = CanvasDocument(nodes: [BrowserNode(frame: frame, url: "https://a.example", isUnread: true),
+                                         BrowserNode(frame: frame, url: "https://b.example")])
+        let data = try JSONEncoder().encode(doc)
+        let decoded = try JSONDecoder().decode(CanvasDocument.self, from: data)
+        #expect(decoded.nodes.map(\.isUnread) == [true, false])
+        let text = try #require(String(data: data, encoding: .utf8))
+        #expect(text.components(separatedBy: "isUnread").count == 2, "only the unread tab carries the key")
+    }
+
+    /// A → (B → D, C), and a second tree E started later.
+    private func forest(unread: Set<String>) -> (CanvasDocument, [String: UUID]) {
+        let t = Date(timeIntervalSince1970: 1_000)
+        var ids: [String: UUID] = [:]
+        for name in ["A", "B", "C", "D", "E"] { ids[name] = UUID() }
+        func node(_ name: String, parent: String?, at seconds: Double) -> BrowserNode {
+            BrowserNode(id: ids[name]!, parentID: parent.map { ids[$0]! }, frame: frame, url: "https://\(name).example",
+                        createdAt: t + seconds, isUnread: unread.contains(name))
+        }
+        let doc = CanvasDocument(nodes: [node("E", parent: nil, at: 10), node("A", parent: nil, at: 0), node("B", parent: "A", at: 1),
+                                         node("C", parent: "A", at: 2), node("D", parent: "B", at: 3)])
+        return (doc, ids)
+    }
+
+    @Test func readingOrderGoesTreeByTreeTopDown() {
+        let (doc, ids) = forest(unread: [])
+        #expect(doc.readingOrder == ["A", "B", "D", "C", "E"].map { ids[$0]! })
+    }
+
+    @Test func nextUnreadReadsWhatYouOpenedFromHereFirst() {
+        let (doc, ids) = forest(unread: ["C", "D", "E"])
+        #expect(doc.nextUnread(after: ids["B"]) == ids["D"], "B's own child before its sibling")
+        #expect(doc.nextUnread(after: ids["D"]) == ids["C"])
+        #expect(doc.nextUnread(after: ids["C"]) == ids["E"], "then the next tree")
+        #expect(doc.nextUnread(after: ids["E"]) == ids["D"], "and around again")
+        #expect(doc.nextUnread(after: nil) == ids["D"], "from nowhere: the first one")
+    }
+
+    @Test func nextUnreadSkipsTheTabYoureOnAndKnowsWhenItsDone() {
+        let (doc, ids) = forest(unread: ["C"])
+        #expect(doc.nextUnread(after: ids["C"]) == nil, "the only unread tab is this one")
+        #expect(forest(unread: []).0.nextUnread(after: ids["A"]) == nil)
+    }
+}
+
+@Suite struct UnreadUndoTests {
+    /// Undo restores the canvas, not the dots: what you have read since stays read.
+    @Test func undoKeepsWhatYouHaveReadSince() {
+        let frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let tab = BrowserNode(frame: frame, url: "https://a.example", isUnread: true)
+        let before = CanvasDocument(nodes: [tab])
+        var now = before
+        now.nodes[0].frame.origin.x = 500
+        now.nodes[0].isUnread = false
+        var restored = before
+        restored.keepReadState(of: now)
+        #expect(restored.nodes[0].frame.origin.x == 0, "the move is undone")
+        #expect(restored.nodes[0].isUnread == false, "the read stays")
+    }
+}

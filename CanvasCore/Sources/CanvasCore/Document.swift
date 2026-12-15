@@ -22,6 +22,9 @@ public struct BrowserNode: Codable, Equatable, Identifiable, Sendable {
     /// WebKit page zoom (1 = 100%).
     public var pageZoom: CGFloat
     public var createdAt: Date?
+    /// Opened in the background and not looked at yet: it becomes read when it becomes the tab
+    /// you're on. Saved only when true.
+    public var isUnread = false
     /// A private tab browses with its own throwaway cookies and storage, and it is never written to
     /// disk: not in the canvas file, its history, or the search index. Never encoded.
     public var isPrivate = false
@@ -37,9 +40,11 @@ public struct BrowserNode: Codable, Equatable, Identifiable, Sendable {
         pageZoom: CGFloat = 1,
         createdAt: Date? = nil,
         label: String? = nil,
-        isPrivate: Bool = false
+        isPrivate: Bool = false,
+        isUnread: Bool = false
     ) {
         self.isPrivate = isPrivate
+        self.isUnread = isUnread
         self.id = id
         self.parentID = parentID
         self.frame = frame
@@ -52,7 +57,7 @@ public struct BrowserNode: Codable, Equatable, Identifiable, Sendable {
         self.createdAt = createdAt
     }
 
-    private enum CodingKeys: String, CodingKey { case id, parentID, frame, url, title, isCollapsed, color, label, pageZoom, createdAt }
+    private enum CodingKeys: String, CodingKey { case id, parentID, frame, url, title, isCollapsed, color, label, pageZoom, createdAt, isUnread }
 
     /// Tolerant: only `id` and `frame` are required, so files from older and newer versions load.
     public init(from decoder: Decoder) throws {
@@ -67,6 +72,23 @@ public struct BrowserNode: Codable, Equatable, Identifiable, Sendable {
         label = try? c.decodeIfPresent(String.self, forKey: .label)
         pageZoom = (try? c.decodeIfPresent(CGFloat.self, forKey: .pageZoom)) ?? 1
         createdAt = try? c.decodeIfPresent(Date.self, forKey: .createdAt)
+        isUnread = (try? c.decodeIfPresent(Bool.self, forKey: .isUnread)) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encodeIfPresent(parentID, forKey: .parentID)
+        try c.encode(frame, forKey: .frame)
+        try c.encode(url, forKey: .url)
+        try c.encode(title, forKey: .title)
+        try c.encode(isCollapsed, forKey: .isCollapsed)
+        try c.encodeIfPresent(color, forKey: .color)
+        try c.encodeIfPresent(label, forKey: .label)
+        try c.encode(pageZoom, forKey: .pageZoom)
+        try c.encodeIfPresent(createdAt, forKey: .createdAt)
+        // Read is the usual case: only an unread tab says so in the file.
+        if isUnread { try c.encode(true, forKey: .isUnread) }
     }
 
     /// A short label for the tab: its title, else its host, else a placeholder.

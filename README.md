@@ -59,6 +59,12 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
   chips sit at the bottom (with two trees or more), the one you're in highlighted.
   When a page opens a new tab, the canvas **peeks** in for a moment so you see the tree grow, then
   the new tab fills the window. Pinch in (or ⇧⌘\\ again) to go back to the canvas.
+- **Unread tabs.** A link you open in the background (⌘-click, or while you stay in focus mode)
+  is unread until you go to it, as in Mail: a blue dot on its title, its chip and in ⌘K, a count
+  on its tree's chip, and on the canvas an arrow at the window's edge for each unread tab of your
+  tree that is off screen. **⌥⌘U** goes to the next unread tab — the pages opened from the one
+  you're on first — and Back retraces your steps. **⇧⌘U** marks a tab unread to keep it for later;
+  right-click a tree chip for Mark All as Read.
 - **Get around the tree.** ⌥⌘↑ goes to a tab's parent, ⌥⌘↓ to its child, ⌥⌘← / ⌥⌘→ to its
   siblings, on the canvas and in focus mode. Right-click a tab ▸ **Go To** lists its parent,
   children and siblings, and before you type, ⌘K lists them right after the tab you were just on.

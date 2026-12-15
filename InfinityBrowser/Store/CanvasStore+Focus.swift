@@ -122,9 +122,15 @@ extension CanvasStore {
     var trees: [TreeSummary] {
         let structure = structure
         var counts: [UUID: Int] = [:]
-        for node in document.nodes { counts[structure.rootByID[node.id] ?? node.id, default: 0] += 1 }
+        var unread: [UUID: Int] = [:]
+        for node in document.nodes {
+            let root = structure.rootByID[node.id] ?? node.id
+            counts[root, default: 0] += 1
+            if node.isUnread { unread[root, default: 0] += 1 }
+        }
         return document.rootsInOrder.map { root in
-            TreeSummary(id: root.id, name: root.displayName, color: root.color ?? structure.colors[root.id], tabCount: counts[root.id] ?? 1)
+            TreeSummary(id: root.id, name: root.displayName, color: root.color ?? structure.colors[root.id], tabCount: counts[root.id] ?? 1,
+                        unreadCount: unread[root.id] ?? 0)
         }
     }
 

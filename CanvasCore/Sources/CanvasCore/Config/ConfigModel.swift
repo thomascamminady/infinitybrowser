@@ -289,6 +289,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
             "goToParent": "cmd+opt+up", "goToChild": "cmd+opt+down",
             "goToPreviousSibling": "cmd+opt+left", "goToNextSibling": "cmd+opt+right",
             "goToPreviousTree": "cmd+ctrl+left", "goToNextTree": "cmd+ctrl+right",
+            "goToNextUnread": "cmd+opt+u", "markAsUnread": "cmd+shift+u",
             "findTab": "cmd+k", "importCanvas": "cmd+shift+o", "exportCanvas": "cmd+shift+e", "duplicate": "cmd+d",
             "back": "cmd+[", "forward": "cmd+]", "reload": "cmd+r", "focusTab": "cmd+return",
             "fillWindow": "cmd+opt+f", "toggleChildren": "cmd+opt+.", "nextTab": "cmd+shift+]",

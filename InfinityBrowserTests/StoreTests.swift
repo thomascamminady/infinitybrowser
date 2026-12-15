@@ -160,7 +160,11 @@ func makeStore(config: String? = nil) -> CanvasStore {
         #expect(store.node(child) == nil)
         #expect(store.document.closedTabs.count == 1)
         store.reopenClosedTab()
-        #expect(store.node(child) == snapshot)
+        // Opened in the background it was unread; brought back, it's the tab you're on, so read.
+        var expected = snapshot
+        expected.isUnread = false
+        #expect(snapshot.isUnread)
+        #expect(store.node(child) == expected)
         #expect(store.selection == [child])
     }
 

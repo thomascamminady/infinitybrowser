@@ -135,7 +135,7 @@ extension CanvasStore {
         let ids = Set(nodes.map(\.id))
         if isInFocusMode { exitFocusMode(animated: false) }
         selection = ids
-        activeNodeID = moved.activeNodeID.flatMap { ids.contains($0) ? $0 : nil } ?? nodes.first?.id
+        restoreActiveTab(moved.activeNodeID.flatMap { ids.contains($0) ? $0 : nil } ?? nodes.first?.id)
         // Shown next time this canvas is on screen (now, if it is in front of another window).
         if let landed = nodes.map(\.frame).unionRect {
             whenOnScreen { [weak self] in

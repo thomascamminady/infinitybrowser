@@ -196,6 +196,19 @@ final class MinimapNSView: NSView {
         ctx.addPath(CGPath(roundedRect: viewport, cornerWidth: 2, cornerHeight: 2, transform: nil))
         ctx.strokePath()
 
+        // Unread tabs: a dot on the corner of each, on top of everything and ringed so it shows on
+        // any tree color or selection. Drawn every frame: it changes without a new layout.
+        ctx.setFillColor(accent.cgColor)
+        ctx.setStrokeColor(NSColor.windowBackgroundColor.cgColor)
+        ctx.setLineWidth(1.5)
+        for node in doc.nodes where node.isUnread && structure.visibleIDs.contains(node.id) {
+            let r = frame(of: node, in: projection)
+            let d: CGFloat = 5
+            let dot = CGRect(x: r.minX - d / 2 + 1, y: r.minY - d / 2 + 1, width: d, height: d)
+            ctx.addEllipse(in: dot)
+            ctx.drawPath(using: .fillStroke)
+        }
+
         // Title of the tab under the pointer.
         if let id = hoveredID, let node = store.node(id) {
             let text = NSAttributedString(string: node.displayTitle, attributes: [
@@ -479,6 +492,7 @@ struct TabSwitcher: View {
                                                     .background(Capsule().fill(node.color.flatMap { NSColor(hex: $0) }.map(Color.init(nsColor:)) ?? Color.accentColor))
                                             }
                                             Text(node.displayTitle).lineLimit(1)
+                                            if node.isUnread { UnreadDot() }
                                         }
                                         Text(node.url.isEmpty ? "New Tab" : node.url)
                                             .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)

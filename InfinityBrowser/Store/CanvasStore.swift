@@ -63,11 +63,25 @@ final class CanvasStore {
         didSet {
             guard activeNodeID != oldValue else { return }
             canvas?.setNeedsRedraw()
-            if let id = activeNodeID { tabTrail.visit(id) }
+            if let id = activeNodeID {
+                tabTrail.visit(id)
+                if !restoringActiveTab { setUnread(false, [id]) }
+            }
             // Their ‹ and › buttons may now lead to another tab.
             for id in [oldValue, activeNodeID].compactMap(\.self) { canvas?.nodeViews[id]?.refreshBackForward() }
         }
     }
+    /// Set while the tab you were on comes back (see `restoreActiveTab`): that isn't reading it.
+    @ObservationIgnored private var restoringActiveTab = false
+
+    /// Brings back the tab you were on when a canvas opens, is replaced or receives tabs. It
+    /// stays unread if it was: only going to a tab reads it.
+    func restoreActiveTab(_ id: UUID?) {
+        restoringActiveTab = true
+        defer { restoringActiveTab = false }
+        activeNodeID = id
+    }
+
     /// The tabs you went to, for Back and Forward across tabs (see CanvasStore+BackForward).
     @ObservationIgnored var tabTrail = TabTrail()
     /// The tab filling the window in focus mode (see CanvasStore+Focus), or nil on the canvas.
@@ -197,7 +211,7 @@ final class CanvasStore {
         }
         document = loaded
         camera = loaded.camera
-        activeNodeID = loaded.activeNodeID
+        restoreActiveTab(loaded.activeNodeID)
         if let focused = loaded.focusModeTabID, loaded.nodes.contains(where: { $0.id == focused }) {
             focusModeTabID = focused
             preFocusCamera = loaded.camera
@@ -373,7 +387,10 @@ final class CanvasStore {
         undoManager.registerUndo(withTarget: self) { store in
             MainActor.assumeIsolated {
                 let current = store.document
-                store.document = snapshot
+                // What you have read since stays read (and what you marked unread, unread).
+                var restored = snapshot
+                restored.keepReadState(of: current)
+                store.document = restored
                 store.registerUndo(restoring: current, actionName: actionName)
                 store.selection = store.selection.filter { store.bounds(of: $0) != nil }
                 store.documentDidChange()
@@ -443,8 +460,10 @@ final class CanvasStore {
         guard let parent = node(parentID) else { return nil }
         let planner = spawnPlanner
         let size = frame?.size ?? planner.childSize(parent: parent.frame, defaultSize: config.tabs.defaultSize)
+        // Unread until it becomes the tab you're on, which for a tab opened in front is right away.
         var child = BrowserNode(parentID: parentID, frame: frame ?? planner.frame(forChildOf: parentID, size: size, in: document),
-                                url: url, pageZoom: parent.pageZoom, createdAt: Date(), isPrivate: makePrivate || isPrivate(parentID))
+                                url: url, pageZoom: parent.pageZoom, createdAt: Date(), isPrivate: makePrivate || isPrivate(parentID),
+                                isUnread: true)
 
         var layoutTargets: [UUID: CGRect] = [:]
         if config.spawn.autoLayout != .off, frame == nil {
@@ -1034,7 +1053,7 @@ final class CanvasStore {
         refreshBackups()
         perform(actionName) { $0 = newDocument }
         selection = []
-        activeNodeID = newDocument.activeNodeID
+        restoreActiveTab(newDocument.activeNodeID)
         canvas?.animateCamera(to: newDocument.camera)
     }
 
@@ -1122,6 +1141,8 @@ struct TreeSummary: Identifiable, Equatable {
     /// Palette hex.
     let color: String?
     let tabCount: Int
+    /// Tabs in it opened in the background and not looked at yet.
+    var unreadCount = 0
 }
 
 struct Notice: Identifiable, Equatable {

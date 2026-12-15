@@ -20,6 +20,8 @@ struct ShortcutsHelp: View {
                 ("New canvas · private canvas", "\(menu("newCanvas")) · \(menu("newPrivateCanvas"))"),
                 ("Next · previous canvas", "\(menu("nextCanvas")) · \(menu("previousCanvas"))"),
                 ("Next · previous tree", "\(menu("goToNextTree")) · \(menu("goToPreviousTree"))"),
+                ("Next unread tab (opened in the background, not read yet)", menu("goToNextUnread")),
+                ("Keep a tab for later: mark it unread", menu("markAsUnread")),
                 ("Canvas 1 … 8 · last canvas", "⌘1 … ⌘8 · ⌘9"),
                 ("Move tabs to another canvas", "drag onto its canvas tab"),
                 ("Rename a canvas", "double-click its canvas tab"),

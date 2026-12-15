@@ -43,6 +43,9 @@ struct ContentView: View {
                 .transition(.opacity)
             } else {
                 canvasChrome.transition(.opacity)
+                UnreadArrows(store: store, insets: EdgeInsets(top: appearance.showToolbar ? store.toolbarBottom + 14 : store.canvasBarHeight + 18,
+                                                              leading: 20, bottom: 76, trailing: 20))
+                    .transition(.opacity)
             }
 
             if store.findBar != nil {
