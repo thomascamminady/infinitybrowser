@@ -15,7 +15,7 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
     let collapseButton = NSButton(title: "", target: nil, action: nil)
     let closeButton = NodeHeaderView.button("xmark", "Close Tab")
     let focusButton = NodeHeaderView.button("arrow.up.left.and.arrow.down.right", "Focus Mode: fill the window")
-    let addressField = NSTextField()
+    let addressField = AddressField()
     private let privateBadge = NSImageView(image: NSImage(systemSymbolName: "eyeglasses", accessibilityDescription: "Private tab")!)
 
     /// A private tab: a darker header with glasses before the address.
@@ -356,5 +356,47 @@ final class NodeHeaderView: NSView, NSTextFieldDelegate {
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let nodeView, let canvas = nodeView.canvas else { return nil }
         return canvas.contextMenu(forNode: nodeView.nodeID)
+    }
+}
+
+/// The address field: its one line of text sits in the middle of the rounded field, also while
+/// it is being edited. (A plain text field draws at the top of a field taller than its text.)
+final class AddressField: NSTextField {
+    override class var cellClass: AnyClass? {
+        get { CenteredTextFieldCell.self }
+        set {}
+    }
+}
+
+final class CenteredTextFieldCell: NSTextFieldCell {
+    /// Room before and after the text inside the rounded field.
+    static let horizontalInset: CGFloat = 4
+    /// Editing and selecting pass a rect that is already centered.
+    private var isPlacingEditor = false
+
+    override func drawingRect(forBounds rect: NSRect) -> NSRect {
+        var area = super.drawingRect(forBounds: rect)
+        guard !isPlacingEditor else { return area }
+        area = area.insetBy(dx: Self.horizontalInset, dy: 0)
+        let height = cellSize(forBounds: rect).height
+        if height < area.height {
+            area.origin.y += ((area.height - height) / 2).rounded(.down)
+            area.size.height = height
+        }
+        return area
+    }
+
+    override func edit(withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?, event: NSEvent?) {
+        let centered = drawingRect(forBounds: rect)
+        isPlacingEditor = true
+        defer { isPlacingEditor = false }
+        super.edit(withFrame: centered, in: controlView, editor: textObj, delegate: delegate, event: event)
+    }
+
+    override func select(withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?, start selStart: Int, length selLength: Int) {
+        let centered = drawingRect(forBounds: rect)
+        isPlacingEditor = true
+        defer { isPlacingEditor = false }
+        super.select(withFrame: centered, in: controlView, editor: textObj, delegate: delegate, start: selStart, length: selLength)
     }
 }

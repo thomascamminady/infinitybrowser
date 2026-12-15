@@ -47,10 +47,11 @@ struct FocusBar: View {
                         .animation(.snappy(duration: 0.2), value: current(path))
                     }
                     .scrollBounceBehavior(.basedOnSize)
-                    .onChange(of: current(path)) { _, root in
-                        withAnimation(.snappy(duration: 0.2)) { scroller.scrollTo(root, anchor: .center) }
+                    // To the tab you're on, not its tree: an open tree can be wider than the bar.
+                    .onChange(of: path.current.id) { _, id in
+                        withAnimation(.snappy(duration: 0.2)) { scroller.scrollTo(Self.chipID(id), anchor: .center) }
                     }
-                    .onAppear { scroller.scrollTo(current(path), anchor: .center) }
+                    .onAppear { scroller.scrollTo(Self.chipID(path.current.id), anchor: .center) }
                 }
             }
 
@@ -87,6 +88,9 @@ struct FocusBar: View {
     }
 
     private func treeColor(_ hex: String?) -> Color { Color(nsColor: Theme.swatch(hex)) }
+
+    /// A tab chip's scroll id, apart from its tree's (a tree's first tab has the tree's id).
+    static func chipID(_ id: UUID) -> String { "tab-" + id.uuidString }
 
     /// The tree the page is in, opened up: its first tab, the page's parents, the page, and its children.
     private func currentTree(_ tree: TreeSummary, path: (ancestors: [BrowserNode], current: BrowserNode, children: [BrowserNode])) -> some View {
@@ -162,6 +166,7 @@ struct FocusBar: View {
             MoveToCanvasMenu(store: store, title: dot != nil ? "Move Tree to Canvas" : "Move to Canvas", tab: node.id)
         }
         .help(node.url)
+        .id(Self.chipID(node.id))
         .accessibilityLabel(isCurrent ? "\(node.displayName), current tab" : node.displayName)
         .transition(.scale(scale: 0.6).combined(with: .opacity))
     }

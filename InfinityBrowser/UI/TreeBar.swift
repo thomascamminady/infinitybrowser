@@ -40,7 +40,8 @@ private struct TreeChips: View, Equatable {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            chips
+            // At their own width, as in the focus bar's scroll view: a short name doesn't stretch.
+            chips.fixedSize(horizontal: true, vertical: false)
             ScrollViewReader { scroller in
                 ScrollView(.horizontal, showsIndicators: false) { chips }
                     .scrollBounceBehavior(.basedOnSize)

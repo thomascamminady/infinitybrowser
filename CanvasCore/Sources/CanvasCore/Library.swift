@@ -170,16 +170,17 @@ extension CanvasDocument {
         return rootsInOrder.first?.displayName ?? "Empty Canvas"
     }
 
-    /// The first tab of every tree, in the order the trees were started (tabs without a creation
-    /// time, from old files, in file order after them).
+    /// The first tab of every tree, in the order the trees were started. Tabs without a creation
+    /// time come from files written before tabs had one, so they are older than any that has one:
+    /// they come first, in file order. (Otherwise one new tree would rename an old canvas.)
     public var rootsInOrder: [BrowserNode] {
         let ids = Set(nodes.map(\.id))
         let roots = nodes.enumerated().filter { $0.element.parentID.map { !ids.contains($0) } ?? true }
         return roots.sorted { a, b in
             switch (a.element.createdAt, b.element.createdAt) {
             case let (x?, y?) where x != y: x < y
-            case (_?, nil): true
-            case (nil, _?): false
+            case (_?, nil): false
+            case (nil, _?): true
             default: a.offset < b.offset
             }
         }.map(\.element)

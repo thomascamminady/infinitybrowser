@@ -126,8 +126,17 @@ import Testing
         let child = BrowserNode(parentID: early.id, frame: frame, url: "https://child.example", createdAt: t + 1)
         let orphan = BrowserNode(parentID: UUID(), frame: frame, url: "https://orphan.example", createdAt: t + 10)
         let doc = CanvasDocument(nodes: [old, late, child, early, orphan])
-        #expect(doc.rootsInOrder.map(\.url) == ["https://early.example", "https://orphan.example", "https://late.example", "https://old.example"],
-                "a tab whose parent is gone starts a tree; tabs without a time come last")
+        #expect(doc.rootsInOrder.map(\.url) == ["https://old.example", "https://early.example", "https://orphan.example", "https://late.example"],
+                "a tab whose parent is gone starts a tree; tabs without a time are older than any with one")
+    }
+
+    /// A canvas from before tabs had a creation time keeps its name when a new tree is started.
+    @Test func aNewTreeDoesNotRenameAnOldCanvas() {
+        let frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+        var doc = CanvasDocument(nodes: [BrowserNode(frame: frame, url: "https://old.example", label: "Research")])
+        #expect(doc.name == "Research")
+        doc.nodes.append(BrowserNode(frame: frame, url: "https://new.example", title: "New", createdAt: Date()))
+        #expect(doc.name == "Research")
     }
 
     @Test func aCanvasCanBeNamed() throws {
