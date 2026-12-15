@@ -111,6 +111,8 @@ struct ContentView: View {
                     Spacer()
                     if store.selection.count > 1 {
                         ArrangeBar(store: store)
+                    } else {
+                        TreeBar(store: store)
                     }
                     Spacer()
                     if store.config.performance.showHUD { PerformanceHUD(stats: store.stats, tabs: store.document.nodes.count) }

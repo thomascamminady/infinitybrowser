@@ -39,7 +39,7 @@ struct FocusBar: View {
                                 if tree.id == current {
                                     currentTree(tree, path: path).id(tree.id)
                                 } else {
-                                    treeChip(tree).id(tree.id)
+                                    TreeChip(store: store, tree: tree, isCurrent: false).id(tree.id)
                                 }
                             }
                         }
@@ -88,41 +88,6 @@ struct FocusBar: View {
 
     private func treeColor(_ hex: String?) -> Color { Color(nsColor: Theme.swatch(hex)) }
 
-    /// Another tree: a dot in its color and its name. Clicking it goes back to where you were in it.
-    private func treeChip(_ tree: TreeSummary) -> some View {
-        Button {
-            store.showTree(tree.id)
-        } label: {
-            HStack(spacing: 5) {
-                Circle().fill(treeColor(tree.color)).frame(width: 7, height: 7)
-                Text(tree.name).lineLimit(1).truncationMode(.tail)
-                if tree.tabCount > 1 {
-                    Text("\(tree.tabCount)").foregroundStyle(.tertiary).monospacedDigit()
-                }
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 8)
-            .frame(height: 22)
-            .frame(maxWidth: 160)
-            .background(Capsule().strokeBorder(treeColor(tree.color).opacity(0.45), lineWidth: 1))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .draggable(TabsDrag.payload(canvas: store.canvasID, tab: tree.id))
-        .contextMenu {
-            Button("Show Tree") { store.showTree(tree.id) }
-            moveMenu("Move Tree to Canvas", tab: tree.id)
-            Divider()
-            Button(tree.tabCount == 1 ? "Close Tab" : "Close Tree (\(tree.tabCount) Tabs)") {
-                store.closeNodes([tree.id], includingDescendants: true)
-            }
-        }
-        .help(tree.tabCount == 1 ? "\(tree.name) — drag onto a canvas tab to move it" : "\(tree.name) — \(tree.tabCount) tabs. Drag onto a canvas tab to move the tree.")
-        .accessibilityLabel("\(tree.name), tree with \(tree.tabCount) tabs")
-        .transition(.scale(scale: 0.8).combined(with: .opacity))
-    }
-
     /// The tree the page is in, opened up: its first tab, the page's parents, the page, and its children.
     private func currentTree(_ tree: TreeSummary, path: (ancestors: [BrowserNode], current: BrowserNode, children: [BrowserNode])) -> some View {
         let isRoot = path.current.id == tree.id
@@ -160,19 +125,6 @@ struct FocusBar: View {
         .accessibilityLabel("Tree \(tree.name)")
     }
 
-    /// The tab and its children to another canvas: the same choices as on the canvas.
-    @ViewBuilder private func moveMenu(_ title: String, tab: UUID) -> some View {
-        Menu(title) {
-            Button("New Canvas") { store.moveTabs([tab], to: .newCanvas) }
-            Button("New Private Canvas") { store.moveTabs([tab], to: .newPrivateCanvas) }
-            let others = (store.browser?.openCanvases ?? []).filter { $0.id != store.canvasID }
-            if !others.isEmpty { Divider() }
-            ForEach(others, id: \.id) { canvas in
-                Button(canvas.name) { store.moveTabs([tab], to: .canvas(canvas.id)) }
-            }
-        }
-    }
-
     private var separator: some View {
         Image(systemName: "chevron.compact.right")
             .font(.system(size: 11, weight: .semibold))
@@ -207,7 +159,7 @@ struct FocusBar: View {
         .buttonStyle(.plain)
         .draggable(TabsDrag.payload(canvas: store.canvasID, tab: node.id))
         .contextMenu {
-            moveMenu(dot != nil ? "Move Tree to Canvas" : "Move to Canvas", tab: node.id)
+            MoveToCanvasMenu(store: store, title: dot != nil ? "Move Tree to Canvas" : "Move to Canvas", tab: node.id)
         }
         .help(node.url)
         .accessibilityLabel(isCurrent ? "\(node.displayName), current tab" : node.displayName)
@@ -216,5 +168,78 @@ struct FocusBar: View {
 
     private func shortcut(_ name: String) -> String {
         store.keyBindings.menu[name]?.description ?? "no shortcut"
+    }
+}
+
+/// A tree: a dot in its color, its name and how many tabs it has. Clicking it goes back to where
+/// you were in it; drag it onto a canvas tab to move it there. In the focus bar and the tree bar.
+struct TreeChip: View {
+    let store: CanvasStore
+    let tree: TreeSummary
+    /// The tree you're in, on the canvas.
+    let isCurrent: Bool
+
+    private var color: Color { Color(nsColor: Theme.swatch(tree.color)) }
+
+    var body: some View {
+        Button {
+            store.showTree(tree.id)
+        } label: {
+            HStack(spacing: 5) {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(tree.name).lineLimit(1).truncationMode(.tail)
+                if tree.tabCount > 1 {
+                    Text("\(tree.tabCount)").foregroundStyle(.tertiary).monospacedDigit()
+                }
+            }
+            .font(.system(size: 12, weight: isCurrent ? .semibold : .regular))
+            .foregroundStyle(isCurrent ? .primary : .secondary)
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .frame(maxWidth: 160)
+            .background {
+                if isCurrent {
+                    Capsule().fill(color.opacity(0.18))
+                } else {
+                    Capsule().strokeBorder(color.opacity(0.45), lineWidth: 1)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .draggable(TabsDrag.payload(canvas: store.canvasID, tab: tree.id))
+        .contextMenu {
+            Button("Show Tree") { store.showTree(tree.id) }
+            Button("Zoom to Tree") { store.zoomToTree(tree.id) }
+            MoveToCanvasMenu(store: store, title: "Move Tree to Canvas", tab: tree.id)
+            Divider()
+            Button(tree.tabCount == 1 ? "Close Tab" : "Close Tree (\(tree.tabCount) Tabs)") {
+                store.closeNodes([tree.id], includingDescendants: true)
+            }
+        }
+        .help(tree.tabCount == 1 ? "\(tree.name) — drag onto a canvas tab to move it"
+            : "\(tree.name) — \(tree.tabCount) tabs. Drag onto a canvas tab to move the tree.")
+        .accessibilityLabel(isCurrent ? "\(tree.name), current tree with \(tree.tabCount) tabs" : "\(tree.name), tree with \(tree.tabCount) tabs")
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+        .transition(.scale(scale: 0.8).combined(with: .opacity))
+    }
+}
+
+/// A tab and its children to another canvas: the same choices as on the canvas.
+struct MoveToCanvasMenu: View {
+    let store: CanvasStore
+    let title: String
+    let tab: UUID
+
+    var body: some View {
+        Menu(title) {
+            Button("New Canvas") { store.moveTabs([tab], to: .newCanvas) }
+            Button("New Private Canvas") { store.moveTabs([tab], to: .newPrivateCanvas) }
+            let others = (store.browser?.openCanvases ?? []).filter { $0.id != store.canvasID }
+            if !others.isEmpty { Divider() }
+            ForEach(others, id: \.id) { canvas in
+                Button(canvas.name) { store.moveTabs([tab], to: .canvas(canvas.id)) }
+            }
+        }
     }
 }

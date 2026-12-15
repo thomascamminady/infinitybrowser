@@ -35,6 +35,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         public var canvasBackground = ThemedColor(light: "#F9F9FA", dark: "#131417")
         public var showToolbar = true
         public var showZoomControls = true
+        public var showTreeBar = true
         public var floatingPanelCornerRadius: CGFloat = 12
     }
 

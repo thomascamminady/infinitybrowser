@@ -55,7 +55,8 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
   tree you're in opens up to show the page's parents, the page and its children, like a tab group.
   Click another tree to jump back to the tab you last read there (⌃⌘← / ⌃⌘→ step through them).
   Drag a tree chip, or any tab chip with its children, onto a canvas tab to move it to that canvas;
-  right-click one for Move to Canvas and Close Tree.
+  right-click one for Zoom to Tree, Move to Canvas and Close Tree. On the canvas the same tree
+  chips sit at the bottom (with two trees or more), the one you're in highlighted.
   When a page opens a new tab, the canvas **peeks** in for a moment so you see the tree grow, then
   the new tab fills the window. Pinch in (or ⇧⌘\\ again) to go back to the canvas.
 - **Get around the tree.** ⌥⌘↑ goes to a tab's parent, ⌥⌘↓ to its child, ⌥⌘← / ⌥⌘→ to its
@@ -147,7 +148,8 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
   controls appearance, grid, tabs, edges, groups, focus mode, layout, spawning, camera, snapping,
   minimap, drawing defaults, browsing, **every keyboard shortcut**, persistence and performance.
   Changes apply as soon as you save; mistakes are reported in the window and fall back to defaults.
-- **Fast.** Off-screen tabs load lazily (nearest first, a few per frame), far-away tabs
+- **Fast.** Off-screen tabs load lazily (nearest first, a few per frame); until a page has drawn,
+  its tab shows the site and the page's title, so even a zoomed-out overview reads. Far-away tabs
   **hibernate** to free memory and come back with their history, zoomed-out tabs are shown as
   snapshots, the minimap and shadows are cached bitmaps, and saving happens off the main thread.
 - **Accessible.** VoiceOver labels for tools, tabs, groups and controls; announcements for focus

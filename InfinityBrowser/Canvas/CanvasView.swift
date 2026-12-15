@@ -43,6 +43,9 @@ final class CanvasView: NSView {
     private(set) var displayOverrides: [UUID: CGRect] = [:]
     private let shadowSprite = ShadowSprite()
     private var loadDrainScheduled = false
+    /// Tab placeholders left to draw in this frame (see `mayDrawPlaceholder`).
+    private var placeholderBudget = 0
+    private var placeholderBudgetStart: CFTimeInterval = 0
     private var hibernationTimer: Timer?
     private var visualAnimations: [UUID: VisualAnimation] = [:]
     /// The configuration WebKit handed us for a popup, used for the next tab view created.
@@ -324,6 +327,7 @@ final class CanvasView: NSView {
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
         let now = CACurrentMediaTime()
         var live = 0, stills = 0
+        var placeholdersWaiting = false
         var waiting: [(distance: CGFloat, view: NodeView, url: String)] = []
         for node in store.document.nodes {
             guard let view = nodeViews[node.id] else { continue }
@@ -346,25 +350,49 @@ final class CanvasView: NSView {
             view.header.update(childCount: structure.childCounts[node.id] ?? 0, collapsed: node.isCollapsed)
             view.updateIdentity(label: node.label, color: node.color, title: node.displayTitle)
             view.setSnapshotMode(snapshots)
+            if view.placeholderPending { view.refreshPlaceholder() }
+            if view.placeholderPending { placeholdersWaiting = true }
             if view.isShowingSnapshot { stills += 1 } else if view.hasStartedLoading { live += 1 }
         }
+        if placeholdersWaiting { scheduleLayoutDrain() }
         // Starting a page load costs milliseconds of main-thread time, so only a few start per
         // frame, nearest the center first; the rest follow on the next frames.
         if !waiting.isEmpty {
             waiting.sort { $0.distance < $1.distance }
             for entry in waiting.prefix(tabs.loadsPerFrame) { entry.view.loadIfNeeded(url: entry.url) }
-            if waiting.count > tabs.loadsPerFrame, !loadDrainScheduled {
-                loadDrainScheduled = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { [weak self] in
-                    self?.loadDrainScheduled = false
-                    self?.layoutNodeViews()
-                }
-            }
+            if waiting.count > tabs.loadsPerFrame { scheduleLayoutDrain() }
         }
         frameTimes.layout.add((CACurrentMediaTime() - start) * 1000)
         frameTimes.liveTabs = live
         frameTimes.snapshotTabs = stills
     }
+
+    /// Another layout pass next frame, for the page loads and placeholders that had to wait.
+    private func scheduleLayoutDrain() {
+        guard !loadDrainScheduled else { return }
+        loadDrainScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { [weak self] in
+            self?.loadDrainScheduled = false
+            self?.layoutNodeViews()
+        }
+    }
+
+    /// Whether a tab may draw its placeholder now: a few per frame, the rest on the next frames.
+    func mayDrawPlaceholder() -> Bool {
+        let now = CACurrentMediaTime()
+        if now - placeholderBudgetStart > 1.0 / 120 {
+            placeholderBudgetStart = now
+            placeholderBudget = Self.placeholdersPerFrame
+        }
+        guard placeholderBudget > 0 else {
+            scheduleLayoutDrain()
+            return false
+        }
+        placeholderBudget -= 1
+        return true
+    }
+
+    static let placeholdersPerFrame = 8
 
     func bringToFront(_ id: UUID) {
         guard let view = nodeViews[id], nodeLayer.subviews.last !== view else { return }

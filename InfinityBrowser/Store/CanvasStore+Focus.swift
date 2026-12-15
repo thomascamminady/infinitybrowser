@@ -149,6 +149,19 @@ extension CanvasStore {
         }
     }
 
+    /// The whole tree on screen (its open branches), leaving focus mode for it.
+    func zoomToTree(_ root: UUID) {
+        let visible = structure.visibleIDs
+        let ids = [root] + document.index.descendants(of: root)
+        guard let bounds = ids.filter({ visible.contains($0) }).compactMap({ node($0)?.frame }).unionRect else { return }
+        let camera = fittingCamera(bounds)
+        if isInFocusMode { return exitFocusMode(to: camera) }
+        setCamera(camera, animated: true)
+    }
+
+    /// The tree of the tab you're on: the one in focus mode, else the selected or active tab.
+    var currentTree: UUID? { currentTab.flatMap(treeRoot(of:)) }
+
     /// Tab ▸ Go to Next Tree / Previous Tree, wrapping around.
     func goToTree(offset: Int) {
         let trees = trees

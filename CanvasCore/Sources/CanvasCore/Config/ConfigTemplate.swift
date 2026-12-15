@@ -38,6 +38,7 @@ public enum ConfigTemplate {
         "appearance.canvasBackground": "canvas color",
         "appearance.showToolbar": "floating tool bar at the top",
         "appearance.showZoomControls": "zoom and undo controls at the bottom left",
+        "appearance.showTreeBar": "the canvas's trees at the bottom, to go from one to another (with two or more)",
         "appearance.floatingPanelCornerRadius": "corner radius of floating panels",
 
         "grid.style": #""dots" | "lines" | "none""#,

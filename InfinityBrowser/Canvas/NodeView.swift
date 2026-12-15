@@ -26,6 +26,13 @@ final class NodeView: NSView {
     private var observations: [NSKeyValueObservation] = []
     private var contentSize: CGSize = .zero
     private var snapshotView: NSImageView?
+    /// The site and title, shown until the page has drawn something (see TabPlaceholder).
+    private(set) var placeholderView: NSImageView?
+    private var placeholderContent: TabPlaceholder.Content?
+    /// The page has drawn something worth showing instead of the placeholder.
+    private var hasDrawnPage = false
+    /// The placeholder is out of date and waits for its turn to be drawn (see `CanvasView.mayDrawPlaceholder`).
+    private(set) var placeholderPending = false
     private var wantsSnapshot = false
     private var snapshotRequest = 0
     private(set) var isShowingSnapshot = false
@@ -128,6 +135,9 @@ final class NodeView: NSView {
         hibernatedState = state
         hasStartedLoading = false
         isHibernating = true
+        // Without a snapshot, an asleep tab shows its site and title rather than nothing.
+        hasDrawnPage = false
+        refreshPlaceholder()
         canvas?.overlay.needsDisplay = true
     }
 
@@ -163,6 +173,7 @@ final class NodeView: NSView {
         if let identity, identity == (label, color, title) { return }
         identity = (label, color, title)
         header.tint = color.flatMap(NSColor.init(hex:))
+        refreshPlaceholder()
         var name = title
         if let label, !label.isEmpty { name = "\(label): \(title)" }
         if let color { name += ", \(Theme.colorName(color))" }
@@ -190,12 +201,62 @@ final class NodeView: NSView {
             header.layoutContent()
             webView.frame = CGRect(x: 0, y: h, width: worldSize.width, height: max(0, worldSize.height - h))
             snapshotView?.frame = webView.frame
+            placeholderView?.frame = webView.frame
         }
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         layer?.borderColor = NSColor.separatorColor.cgColor
+        guard placeholderView != nil else { return }
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            placeholderView?.layer?.backgroundColor = NSColor.textBackgroundColor.cgColor
+        }
+        refreshPlaceholder()
+    }
+
+    // MARK: Placeholder
+
+    /// Shows the tab's site and title until its page has drawn something, and nothing once it
+    /// has or while a snapshot stands in for it. Drawn the first time the tab is on screen.
+    func refreshPlaceholder() {
+        guard !hasDrawnPage, !isShowingSnapshot, let store = canvas?.store, let node = store.node(nodeID) else {
+            placeholderView?.removeFromSuperview()
+            placeholderView = nil
+            placeholderContent = nil
+            placeholderPending = false
+            return
+        }
+        let content = TabPlaceholder.Content(title: node.title, url: node.url, tint: node.color ?? store.structure.colors[node.id],
+                                             isDark: effectiveAppearance.isDark)
+        let view = placeholderView ?? {
+            let view = NSImageView()
+            view.imageScaling = .scaleProportionallyUpOrDown
+            view.imageAlignment = .alignTopLeft
+            view.wantsLayer = true
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                view.layer?.backgroundColor = NSColor.textBackgroundColor.cgColor
+            }
+            view.setAccessibilityElement(false)
+            addSubview(view, positioned: .below, relativeTo: header)
+            placeholderView = view
+            return view
+        }()
+        view.frame = webView.frame
+        guard content != placeholderContent else { placeholderPending = false; return }
+        // Drawing one takes about half a millisecond, so a first overview of many tabs spreads them
+        // over a few frames; until then the card is blank, as it was before.
+        guard canvas?.mayDrawPlaceholder() ?? true else { placeholderPending = true; return }
+        placeholderPending = false
+        placeholderContent = content
+        view.image = TabPlaceholder.image(content)
+    }
+
+    /// The page has started drawing: the placeholder goes.
+    private func pageDidDraw() {
+        guard !hasDrawnPage else { return }
+        hasDrawnPage = true
+        refreshPlaceholder()
     }
 
     // MARK: Snapshots
@@ -214,6 +275,7 @@ final class NodeView: NSView {
             snapshotView = nil
             webView.isHidden = false
             isShowingSnapshot = false
+            refreshPlaceholder()
         }
     }
 
@@ -250,6 +312,7 @@ final class NodeView: NSView {
         view.frame = webView.frame
         webView.isHidden = true
         isShowingSnapshot = true
+        refreshPlaceholder()
     }
 
     // MARK: Loading
@@ -424,6 +487,11 @@ extension NodeView: WKNavigationDelegate {
         download.delegate = DownloadManager.shared
     }
 
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        // The new page is replacing the old one on screen from here on.
+        if webView === self.webView { pageDidDraw() }
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         fetchFavicon()
         capturePageText()
@@ -445,6 +513,7 @@ extension NodeView: WKNavigationDelegate {
             snapshotView = nil
             webView.isHidden = false
             isShowingSnapshot = false
+            refreshPlaceholder()
         }
         if config.persistence.restoreTabHistory, let data = interactionStateData() {
             canvas?.store.writeTabState(data, for: nodeID)
