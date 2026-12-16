@@ -117,7 +117,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         public var placement: SpawnPlacement = .nextToSiblings
         /// Re-run the layout of the tree after a child tab is added.
         public var autoLayout: AutoLayout = .off
-        /// What happens to the camera when a ⌘-clicked link opens.
+        /// What happens to the camera when a ⌘-clicked link opens (or one chosen from the page's menu).
         public var commandClick: SpawnFocus = .background
         /// What happens for target=_blank links and window.open().
         public var newWindowLinks: SpawnFocus = .reveal

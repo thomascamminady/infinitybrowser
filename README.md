@@ -43,7 +43,8 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
 
 - **Tabs are nodes, links are edges.** ⌘-click a link (or follow a `target="_blank"` link,
   `window.open()`, or *Open Link in New Tab*) and the page opens as a **child tab** next to its
-  parent, connected by an edge. Drag the **⊕** handle beside a tab to open a new child exactly
+  parent, connected by an edge. ⌘-click and *Open Link in New Tab* open it behind you
+  (`spawn.commandClick`); a page's own new-window links come to the front. Drag the **⊕** handle beside a tab to open a new child exactly
   where you drop it, or drop it on another tab to connect the two. Your browsing becomes a visible tree.
   Edges leaving the same side of a tab fan out in order so they don't overlap or cross, follow the
   layout direction, and with `"style": "elbow"` share one trunk like an org chart.

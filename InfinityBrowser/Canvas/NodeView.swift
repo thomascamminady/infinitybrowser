@@ -535,21 +535,29 @@ extension NodeView: WKNavigationDelegate {
 // MARK: - UI (popups, dialogs, permissions)
 
 extension NodeView: WKUIDelegate {
-    /// Links with target="_blank", window.open() and "Open Link in New Tab" become child tabs;
-    /// "Open Link in New Canvas" and "… New Private Tab" load the link in a new canvas or private tab.
+    /// Links with target="_blank" and window.open() become child tabs; a link chosen from the
+    /// page's menu opens as a child tab, a private one or in a new canvas (`openFromMenu`).
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let page = webView as? BrowserWebView, let destination = page.nextPopup {
             page.nextPopup = nil
-            guard let url = navigationAction.request.url?.absoluteString, let store = canvas?.store else { return nil }
-            switch destination {
-            case .newCanvas: store.browser?.newCanvas(url: url)
-            // A private tab can't share this page's cookies, so it loads the link itself.
-            case .privateTab: store.openChild(of: nodeID, url: url, focus: store.config.spawn.newWindowLinks, isPrivate: true)
-            }
+            if let url = navigationAction.request.url?.absoluteString { openFromMenu(url, in: destination) }
             return nil
         }
         return canvas?.spawnChildWebView(parent: nodeID, configuration: configuration, url: navigationAction.request.url)
+    }
+
+    /// A link chosen from the page's menu opens the way ⌘-click opens it: behind you unless
+    /// `spawn.commandClick` says otherwise, and a link this page already opened gives that tab
+    /// back. It loads the link itself (a private tab couldn't share this page's cookies anyway).
+    func openFromMenu(_ url: String, in destination: BrowserWebView.PopupDestination) {
+        guard let store = canvas?.store else { return }
+        let focus = store.config.spawn.commandClick
+        switch destination {
+        case .newTab: store.openLink(from: nodeID, url: url, focus: focus)
+        case .newCanvas: store.browser?.newCanvas(url: url)
+        case .privateTab: store.openChild(of: nodeID, url: url, focus: focus, isPrivate: true)
+        }
     }
 
     func webViewDidClose(_ webView: WKWebView) { requestClose() }

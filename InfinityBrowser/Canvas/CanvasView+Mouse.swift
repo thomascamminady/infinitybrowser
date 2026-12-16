@@ -28,6 +28,9 @@ extension CanvasView {
         guard let superview else { return nil }
         let p = convert(point, from: superview)
         guard bounds.contains(p) else { return nil }
+        // Maximized, the page is all there is: nothing of the canvas behind it (titles, drawings,
+        // handles, tabs as objects when it was zoomed out, the tool picked there) may take its clicks.
+        if store.isInFocusMode { return super.hitTest(point) ?? self }
         if let editor = textEditor, editor.frame.contains(p) { return super.hitTest(point) }
         if isSpaceHeld || store.tool != .select || interaction.isActive { return self }
         if connectionHandle(at: p) != nil || handle(at: p) != nil || annotation(at: p, layer: .front) != nil || nodeLabel(at: p) != nil {

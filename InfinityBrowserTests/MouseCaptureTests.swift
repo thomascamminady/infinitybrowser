@@ -132,4 +132,35 @@ import Testing
         #expect(!canvas.isSpaceHeld)
         #expect(tab(hitAt: setup.onParent, in: setup) == setup.parent)
     }
+
+    /// Maximized, a tab's page takes every click. The canvas keeps its camera behind it, so its
+    /// hidden titles, drawings and handles, tabs taken as objects when it was zoomed out, or a
+    /// drawing tool picked there must not take the page's clicks (or its right-click menu).
+    @Test func aMaximizedPageTakesEveryClick() throws {
+        let setup = setUp()
+        let canvas = setup.canvas
+        setup.store.camera = Camera(origin: CGPoint(x: -1500, y: -1200), zoom: 0.25)
+        setup.store.selection = [setup.parent]
+        canvas.layout()
+        #expect(canvas.tabsAreObjects, "zoomed out, tabs are objects on the canvas")
+        let childFrame = try #require(setup.store.node(setup.child)?.frame)
+        let title = canvas.overlay.labelRect(for: setup.store.camera.toScreen(childFrame))
+        let onTitle = NSPoint(x: title.midX, y: title.midY)
+        #expect(canvas.nodeLabel(at: onTitle) == setup.child)
+        let points = [onTitle] + stride(from: 40, to: 1560, by: 40).flatMap { x in stride(from: 80, to: 880, by: 40).map { NSPoint(x: x, y: $0) } }
+        #expect(canvas.hitTest(canvas.convert(onTitle, to: setup.container)) === canvas, "on the canvas, the title takes it")
+
+        setup.store.enterFocusMode(setup.parent, animated: false)
+        canvas.layout()
+        for point in points {
+            #expect(tab(hitAt: canvas.convert(point, to: setup.container), in: setup) == setup.parent, "lost at \(point)")
+        }
+        setup.store.tool = .rectangle
+        #expect(tab(hitAt: canvas.convert(onTitle, to: setup.container), in: setup) == setup.parent)
+        setup.store.tool = .select
+
+        setup.store.exitFocusMode(animated: false)
+        canvas.layout()
+        #expect(canvas.hitTest(canvas.convert(onTitle, to: setup.container)) === canvas, "back on the canvas, titles work again")
+    }
 }

@@ -97,9 +97,11 @@ enum StartPage {
 
 /// A tab's page. Its context menu uses Safari's words for what each item does here: "Open Link in
 /// New Tab" opens a child tab next to this one, "Open Link in New Canvas" a new canvas, and "Open
-/// Link in New Private Tab" a private child tab.
+/// Link in New Private Tab" a private child tab. Chosen from the menu, a link opens the way
+/// ⌘-click opens it (behind you, unless `spawn.commandClick` says otherwise); a page's own
+/// target=_blank links and window.open() still come to the front.
 final class BrowserWebView: WKWebView {
-    enum PopupDestination { case newCanvas, privateTab }
+    enum PopupDestination { case newTab, newCanvas, privateTab }
     /// Set by the extra menu items until WebKit asks for the new web view.
     var nextPopup: PopupDestination?
 
@@ -112,8 +114,16 @@ final class BrowserWebView: WKWebView {
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
-        for item in menu.items {
-            if let id = item.identifier?.rawValue, let title = Self.newTabTitles[id] { item.title = title }
+        // WebKit's "… in New Window" items, each in front of its own (kept, hidden: WebKit still
+        // runs it, flagged so the new tab opens like a ⌘-clicked link).
+        for (index, item) in menu.items.enumerated().reversed() {
+            guard let id = item.identifier?.rawValue, let title = Self.newTabTitles[id], !item.isHidden else { continue }
+            let replacement = NSMenuItem(title: title, action: #selector(openInNewTab(_:)), keyEquivalent: "")
+            replacement.target = self
+            replacement.representedObject = item
+            replacement.image = item.image
+            item.isHidden = true
+            menu.insertItem(replacement, at: index)
         }
         guard let index = menu.items.firstIndex(where: { $0.identifier?.rawValue == "WKMenuItemIdentifierOpenLinkInNewWindow" }) else { return }
         let original = menu.items[index]
@@ -126,6 +136,7 @@ final class BrowserWebView: WKWebView {
         }
     }
 
+    @objc private func openInNewTab(_ sender: NSMenuItem) { openLink(from: sender, in: .newTab) }
     @objc private func openLinkInNewCanvas(_ sender: NSMenuItem) { openLink(from: sender, in: .newCanvas) }
     @objc private func openLinkInPrivateTab(_ sender: NSMenuItem) { openLink(from: sender, in: .privateTab) }
 
