@@ -121,6 +121,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         public var commandClick: SpawnFocus = .background
         /// What happens for target=_blank links and window.open().
         public var newWindowLinks: SpawnFocus = .reveal
+        /// ⌘-clicking a link the page already opened goes back to that tab instead of opening a copy.
+        public var reuseOpenLinks = true
         public var childSize: ChildSize = .parent
         /// New tabs grow out of their parent.
         public var animate = true

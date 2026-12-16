@@ -147,3 +147,11 @@ extension CanvasDocument {
         return nil
     }
 }
+
+extension CanvasDocument {
+    /// The tab a link from `parent` to `url` opened before, if it still shows that page: opening
+    /// the link again goes back to it instead of making a copy.
+    public func openedChild(of parent: UUID, url: String) -> UUID? {
+        index.children(of: parent).first { URLInput.sameAddress($0.url, url) }?.id
+    }
+}

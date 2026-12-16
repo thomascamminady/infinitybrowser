@@ -64,7 +64,8 @@ with Excalidraw-style drawing, groups and notes right next to your pages.
   on its tree's chip, and on the canvas an arrow at the window's edge for each unread tab of your
   tree that is off screen. **⌥⌘U** goes to the next unread tab — the pages opened from the one
   you're on first — and Back retraces your steps. **⇧⌘U** marks a tab unread to keep it for later;
-  right-click a tree chip for Mark All as Read.
+  right-click a tree chip for Mark All as Read. ⌘-click a link the page already opened and you get
+  that tab back, unread again, not a second copy (`spawn.reuseOpenLinks`).
 - **Get around the tree.** ⌥⌘↑ goes to a tab's parent, ⌥⌘↓ to its child, ⌥⌘← / ⌥⌘→ to its
   siblings, on the canvas and in focus mode. Right-click a tab ▸ **Go To** lists its parent,
   children and siblings, and before you type, ⌘K lists them right after the tab you were just on.

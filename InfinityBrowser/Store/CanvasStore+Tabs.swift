@@ -74,15 +74,36 @@ extension CanvasStore {
     }
 
     func jumpToTab(_ id: UUID) {
-        let collapsedAncestors = document.ancestors(of: id).filter { node($0)?.isCollapsed == true }
-        if !collapsedAncestors.isEmpty {
-            perform("Expand") { doc in
-                for ancestor in collapsedAncestors {
-                    if let i = doc.nodeIndex(ancestor) { doc.nodes[i].isCollapsed = false }
-                }
-            }
-        }
+        expandAncestors(of: id)
         focusNode(id)
+    }
+
+    /// A link opened from a page as a child tab (⌘-click, middle-click). A link the page already
+    /// opened goes back to that tab instead of making a copy: behind you it is unread again (its
+    /// dot, its tree's count, an arrow if it's off screen, its chip lit in focus mode); in front
+    /// you go to it, the same way a new tab would show.
+    @discardableResult
+    func openLink(from parentID: UUID, url: String, focus: SpawnFocus) -> UUID? {
+        guard config.spawn.reuseOpenLinks, let existing = document.openedChild(of: parentID, url: url) else {
+            return openChild(of: parentID, url: url, focus: focus)
+        }
+        expandAncestors(of: existing)
+        if focus == .background, existing != currentTab { setUnread(true, [existing]) }
+        if focusModeTabID != nil {
+            focusModeOpened(existing, parent: parentID, background: focus == .background)
+            return existing
+        }
+        switch focus {
+        case .background:
+            break
+        case .reveal:
+            selection = [existing]
+            activeNodeID = existing
+            revealNode(existing)
+        case .focus:
+            focusNode(existing)
+        }
+        return existing
     }
 
     enum CanvasTarget: Equatable {

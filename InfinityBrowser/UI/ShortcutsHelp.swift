@@ -26,7 +26,7 @@ struct ShortcutsHelp: View {
                 ("Move tabs to another canvas", "drag onto its canvas tab"),
                 ("Rename a canvas", "double-click its canvas tab"),
                 ("New tab · child tab · private tab", "\(menu("newTab")) · \(menu("newChildTab")) · \(menu("newPrivateTab"))"),
-                ("Open link as child tab", "⌘-click"),
+                ("Open link as child tab (again: back to that tab)", "⌘-click"),
                 ("…the other way round", "⇧⌘-click"),
                 ("Connect / spawn", "drag the ⊕ beside a tab"),
                 ("Address bar", menu("openLocation")),

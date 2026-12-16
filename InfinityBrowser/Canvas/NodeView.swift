@@ -458,7 +458,7 @@ extension NodeView: WKNavigationDelegate {
             // Shift flips between opening in the background and going to the new tab.
             var focus = config.spawn.commandClick
             if flags.contains(.shift) { focus = focus == .background ? .reveal : .background }
-            canvas?.store.openChild(of: nodeID, url: url.absoluteString, focus: focus)
+            canvas?.store.openLink(from: nodeID, url: url.absoluteString, focus: focus)
             return (.cancel, preferences)
         }
         return (.allow, preferences)

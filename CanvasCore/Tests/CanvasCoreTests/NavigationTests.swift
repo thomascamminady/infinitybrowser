@@ -176,3 +176,35 @@ import Testing
         #expect(restored.nodes[0].isUnread == false, "the read stays")
     }
 }
+
+/// ⌘-clicking a link a page already opened goes back to that tab.
+@Suite struct ReopenedLinkTests {
+    @Test func theSamePageIsTheSameWhicheverWayItIsWritten() {
+        #expect(URLInput.sameAddress("https://en.wikipedia.org/wiki/Tree", "HTTPS://EN.Wikipedia.org/wiki/Tree"))
+        #expect(URLInput.sameAddress("https://example.com", "https://example.com/"))
+        #expect(URLInput.sameAddress("https://example.com/a/", "https://example.com/a"))
+        #expect(URLInput.sameAddress("https://example.com:443/a", "https://example.com/a"))
+        #expect(URLInput.sameAddress("http://example.com:80/", "http://example.com"))
+    }
+
+    @Test func anotherPageSectionOrQueryIsNot() {
+        #expect(!URLInput.sameAddress("https://example.com/a", "https://example.com/b"))
+        #expect(!URLInput.sameAddress("https://example.com/a", "https://example.com/a#history"))
+        #expect(!URLInput.sameAddress("https://example.com/a?page=2", "https://example.com/a?page=3"))
+        #expect(!URLInput.sameAddress("https://example.com/Wiki", "https://example.com/wiki"), "paths keep their case")
+        #expect(!URLInput.sameAddress("http://example.com/", "https://example.com/"))
+        #expect(!URLInput.sameAddress("", ""), "an empty new tab is no page")
+    }
+
+    @Test func theTabALinkOpenedIsFoundWhileItStaysOnThatPage() {
+        let frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let page = BrowserNode(frame: frame, url: "https://page.example")
+        let opened = BrowserNode(parentID: page.id, frame: frame, url: "https://a.example/x")
+        let movedOn = BrowserNode(parentID: page.id, frame: frame, url: "https://a.example/elsewhere")
+        let grandchild = BrowserNode(parentID: opened.id, frame: frame, url: "https://b.example")
+        let doc = CanvasDocument(nodes: [page, opened, movedOn, grandchild])
+        #expect(doc.openedChild(of: page.id, url: "https://a.example/x/") == opened.id)
+        #expect(doc.openedChild(of: page.id, url: "https://b.example") == nil, "only this page's own children")
+        #expect(doc.openedChild(of: page.id, url: "https://a.example/y") == nil)
+    }
+}

@@ -4,6 +4,25 @@ import Foundation
 public enum URLInput {
     public static let defaultSearchTemplate = "https://duckduckgo.com/?q=%s"
 
+    /// Whether two addresses are the same page: the case of the scheme and host, a default port
+    /// or a trailing slash make no difference; the query and the #section do.
+    public static func sameAddress(_ a: String, _ b: String) -> Bool {
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        if a == b { return true }
+        guard let x = canonical(a), let y = canonical(b) else { return false }
+        return x == y
+    }
+
+    static func canonical(_ address: String) -> String? {
+        guard var c = URLComponents(string: address), let scheme = c.scheme?.lowercased() else { return nil }
+        c.scheme = scheme
+        c.percentEncodedHost = c.percentEncodedHost?.lowercased()
+        if (scheme == "https" && c.port == 443) || (scheme == "http" && c.port == 80) { c.port = nil }
+        if c.percentEncodedPath.count > 1, c.percentEncodedPath.hasSuffix("/") { c.percentEncodedPath.removeLast() }
+        if c.percentEncodedPath.isEmpty, c.host != nil { c.percentEncodedPath = "/" }
+        return c.string
+    }
+
     public static func url(from input: String, searchTemplate: String = defaultSearchTemplate) -> URL? {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }

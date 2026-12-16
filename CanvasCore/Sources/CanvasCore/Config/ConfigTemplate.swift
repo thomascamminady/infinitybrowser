@@ -94,6 +94,7 @@ public enum ConfigTemplate {
         "spawn.autoLayout": #""off" | "tree" (re-layout that tree) | "all" — after a child tab opens"#,
         "spawn.commandClick": #"⌘-clicked links: "background" | "reveal" (pan to it) | "focus" (zoom to it)"#,
         "spawn.newWindowLinks": "target=_blank links and window.open(), same options",
+        "spawn.reuseOpenLinks": "⌘-clicking a link the page already opened goes back to that tab (unread again) instead of a copy",
         "spawn.childSize": #""parent" (same size as the parent) | "default""#,
         "spawn.animate": "new tabs grow out of their parent",
         "spawn.animationDuration": "seconds",
